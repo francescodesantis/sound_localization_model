@@ -338,7 +338,7 @@ class BrainstemModel(SpikingModel):
             "x_to_one",
             syn_spec={
                 "weight": P.SYN_WEIGHTS.LNTBCs2MSO,
-                "delay": P.SYN_DELAYS.LNTBCs2MSOipsi,
+                "delay": P.SYN_DELAYS.LNTBCs2MSO,
             },
             num_sources=P.POP_CONV.LNTBCs2MSOs,
         )
@@ -349,7 +349,7 @@ class BrainstemModel(SpikingModel):
             "x_to_one",
             syn_spec={
                 "weight": P.SYN_WEIGHTS.MNTBCs2MSO,
-                "delay": P.SYN_DELAYS.MNTBCs2MSOcontra,
+                "delay": P.SYN_DELAYS.MNTBCs2MSO,
             },
             num_sources=P.POP_CONV.MNTBCs2MSOs,
         )
@@ -360,7 +360,7 @@ class BrainstemModel(SpikingModel):
             "x_to_one",
             syn_spec={
                 "weight": P.SYN_WEIGHTS.LNTBCs2MSO,
-                "delay": P.SYN_DELAYS.LNTBCs2MSOipsi,
+                "delay": P.SYN_DELAYS.LNTBCs2MSO,
             },
             num_sources=P.POP_CONV.LNTBCs2MSOs,
         )
@@ -371,7 +371,7 @@ class BrainstemModel(SpikingModel):
             "x_to_one",
             syn_spec={
                 "weight": P.SYN_WEIGHTS.MNTBCs2MSO,
-                "delay": P.SYN_DELAYS.MNTBCs2MSOcontra,
+                "delay": P.SYN_DELAYS.MNTBCs2MSO,
             },
             num_sources=P.POP_CONV.MNTBCs2MSOs,
         )
