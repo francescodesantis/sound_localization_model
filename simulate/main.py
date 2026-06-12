@@ -1,6 +1,7 @@
 import datetime
 from datetime import timedelta
 from pathlib import Path
+from random import seed
 from timeit import default_timer as timer
 import brian2 as b2
 import brian2hears as b2h
@@ -19,8 +20,8 @@ from utils.log_utils import logger, tqdm
 
 nest.set_verbosity("M_ERROR")
 
-def create_execution_key(i, p, m):
-    return f"{create_sound_key(i)}&{p}&{m}"
+def create_execution_key(i, p):
+    return f"{create_sound_key(i)}&{p}"
 
 def ex_key_with_time(*args):
     return f"{datetime.datetime.now().isoformat()[:-7]}&{create_execution_key(*args)}"
@@ -51,7 +52,7 @@ def create_save_result_object(
     result["conf"] = save_current_conf(
         MODE, model, param, cochlea_key, create_sound_key(input)
     )
-    logger.info(f"\tSaving results to {result_file.absolute()}...")
+    logger.info(f"\tSaving results to {result_file.absolute()}...\n")
     with open(result_file, "wb") as f:
         dill.dump(result, f)
     del result
@@ -59,17 +60,22 @@ def create_save_result_object(
 
 if __name__ == "__main__":
 
-    TIME_SIMULATION = 60 
+    TIME_SIMULATION = 60
     TIME_ON = 50
     TIME_OFF = TIME_SIMULATION - TIME_ON 
     RAMP_MS = 5     
     LEVEL = 60
 
     inputs = [
-        Tone(0.5 * b2.kHz, duration=TIME_ON * b2.ms, level=LEVEL * b2h.dB, ramp_ms=RAMP_MS, offset_silence_duration= TIME_OFF * b2.ms),
-        Tone(0.5 * b2.kHz, duration=TIME_ON * b2.ms, level=LEVEL * b2h.dB, ramp_ms=RAMP_MS, offset_silence_duration= TIME_OFF * b2.ms),
-        Click_Train(duration=TIME_SIMULATION * b2.ms, click_duration=0.05*b2.ms, level=70 * b2h.dB, interval=5*b2.ms),
-        Click(duration=TIME_SIMULATION * b2.ms, click_duration=0.05*b2.ms, level=70 * b2h.dB),
+        # Tone(16 * b2.kHz, duration=TIME_ON * b2.ms, level=LEVEL * b2h.dB, ramp_ms=RAMP_MS, offset_silence_duration= TIME_OFF * b2.ms),
+        #Click(duration=TIME_SIMULATION * b2.ms, click_duration=0.05*b2.ms, level=70 * b2h.dB),  
+    Tone(0.25 * b2.kHz, duration=TIME_ON * b2.ms, level=LEVEL * b2h.dB, ramp_ms=RAMP_MS, offset_silence_duration= TIME_OFF * b2.ms),
+    # Click_Train(duration=TIME_ON * b2.ms, click_duration=0.05*b2.ms, level=70 * b2h.dB, interval=5*b2.ms, offset_silence_duration= TIME_OFF * b2.ms),
+    #     Click_Train(duration=TIME_ON * b2.ms, click_duration=0.05*b2.ms, level=70 * b2h.dB, interval=4*b2.ms, offset_silence_duration= TIME_OFF * b2.ms),
+    #     Click_Train(duration=TIME_ON * b2.ms, click_duration=0.05*b2.ms, level=70 * b2h.dB, interval=3*b2.ms, offset_silence_duration= TIME_OFF * b2.ms),
+    #     Click_Train(duration=TIME_ON * b2.ms, click_duration=0.05*b2.ms, level=70 * b2h.dB, interval=2*b2.ms, offset_silence_duration= TIME_OFF * b2.ms),
+    #     Click_Train(duration=TIME_ON * b2.ms, click_duration=0.05*b2.ms, level=70 * b2h.dB, interval=1*b2.ms, offset_silence_duration= TIME_OFF * b2.ms),
+    #     Click_Train(duration=TIME_SIMULATION * b2.ms, click_duration=0.05*b2.ms, level=70 * b2h.dB, interval=3*b2.ms),
     ]
 
     # CONFIGURATION
@@ -78,50 +84,62 @@ if __name__ == "__main__":
     if MODE == "angle":
         loop_range = ANGLES
     elif MODE == "artificial_itd":
+        # loop_range = [0]
         loop_range = np.concatenate([
                     np.linspace(-5000, -1000, 8, endpoint=False),
                     np.linspace(-1000, 1000, 11),
-                    np.linspace(1000, 5000, 8)[1:]
+                    np.linspace(1000, 5000, 9)[1:]
                 ]) * 1e-6   # us to seconds
+        #loop_range = np.linspace(-1000, 1000, 11) * 1e-6   # us to seconds
     elif MODE == "artificial_ild":
-        loop_range = np.linspace(-20, 20, 21) # dB
+        loop_range = np.linspace(-25, 25, 11) # dB
 
-    ps = []
-
-    for d in [None, 1.03, 1.53]:
-        for seed in range(2):
-            rng = 42 + seed
-            if d is None:
-                p = params(f"baseline_seed{rng}")
-            else:
-                p = params(f"delay_{d}_seed{rng}")
-                p.SYN_DELAYS.MNTBCs2LSO = d
-                p.SYN_DELAYS.MNTBCs2MSO = d
-            p.CONFIG.NEST_KERNEL_PARAMS["rng_seed"] = rng
-            p.cochlea[ZI_COC_KEY]['hrtf_params']['simulation_mode'] = MODE
-            ps.append(p)
-
+    experiment_folder = MODE 
     models = [BrainstemModel]
     cochlea_key = ZI_COC_KEY
 
+    ps = []
+
+    # for m in ['itd_only', 'ild_only']:
+    #     seed = 0
+    #     rng = 42 + seed
+    #     p = params(f"{m}")
+    #     p.cochlea[ZI_COC_KEY]["rng_seed"] = rng
+    #     p.CONFIG.NEST_KERNEL_PARAMS["rng_seed"] = rng
+    # p.cochlea[ZI_COC_KEY]['hrtf_params']['simulation_mode'] = MODE
+    #     p.cochlea[ZI_COC_KEY]['hrtf_params']['cue_to_apply'] = m
+    # ps.append(p)
+
+    for seed in [0]:
+        for d in [0.78]:
+            rng = 42 + seed
+            p = params(f"delay_{d}_seed_{seed}_x")
+            p.cochlea[ZI_COC_KEY]["rng_seed"] = rng
+            p.CONFIG.NEST_KERNEL_PARAMS["rng_seed"] = rng
+            p.SYN_DELAYS.MNTBCs2MSO = d
+            p.SYN_DELAYS.MNTBCs2LSO = d
+            p.cochlea[ZI_COC_KEY]['hrtf_params']['simulation_mode'] = MODE
+            ps.append(p)
+
+
     num_runs = len(inputs) * len(ps)
     current_run = 0
-    logger.info(f"launching {num_runs} trials...")
+    logger.info(f"launching {num_runs} trials...\n")
     times = {}
-    result_dir = Path(Paths.RESULTS_DIR)
+    result_dir = Path(Paths.RESULTS_DIR) / experiment_folder
+    result_dir.mkdir(parents=True, exist_ok=True)
     trials_pbar = tqdm(total=num_runs, desc="trials")
 
     for Model in models:
         for input in inputs:
             for param in ps:
-                curr_ex = f"{Model.key}&{param.key}&{MODE}"
                 result_paths = []
                 L_sounds = {}
                 R_sounds = {}
                 gated_sound_global = None
                 start = timer()
-                ex_key = create_execution_key(input, param.key, MODE)
-                logger.info(f">>>>> Now testing arch n.{current_run+1} of {num_runs}")
+                ex_key = create_execution_key(input, param.key)
+                logger.info(f">>>>> Now testing arch n.{current_run+1} of {num_runs}: {ex_key}\n")
                 cue_to_rate = {}
                 for val in tqdm(loop_range, desc=f"Looping {MODE}"):
                     nest.ResetKernel()
