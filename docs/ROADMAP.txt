@@ -1,0 +1,249 @@
+SOUND LOCALIZATION MODEL: RESEARCH ROADMAP
+As of 2026-10-31
+
+==========================================================================
+GOAL AND GUIDING DECISIONS
+==========================================================================
+
+The final goal is a general, realistic model from HRTF to IC: understand
+how the IC codes sound angle, level and frequency for a single static
+sound, propose a decoding strategy from that code (2-channel, 4-channel
+(Pecka & Encke 2020; Lingner et al. 2018), pattern, or what the code
+suggests), then replace physiological with pathological parameters and
+compare. Order is bottom-up: build and validate, describe the code, then
+decode. The IC is frozen before any decoding, so no decoding hypothesis
+shapes its parameters.
+
+- Neuron model: keep iaf_cond_beta everywhere. The question is whether a
+  simple point neuron is enough for localization; a small HH network
+  checks this (Step 1).
+- Species: network size, convergence, cochlea (Zilany human), HRTF, head
+  and delays are human. Neuron dynamics come from other mammals and are
+  compared through dimensionless metrics (best IPD in cycles, CP, ILD50,
+  slopes, PSTH class).
+- Heterogeneity: first test the homogeneous model as the null for the
+  CD-BF and CD-CP correlations; add per-synapse distributions only if it
+  fails.
+- Adaptation: left to the end (Step 11), with longer sounds that change
+  within one simulation.
+
+==========================================================================
+STEP 1: LIF VS HH COMPARISON
+==========================================================================
+
+The network is feedforward, so HH cells can replace one stage at a time
+without building a full NEURON network. Outcome: where LIF matches HH,
+where it fails, and whether any population needs upgrading.
+
+[ ] Pick the test circuit: TIMING_TREE input trees of a few LSO neurons
+    near 16 kHz and a few MSO neurons at 500-1000 Hz.
+[ ] Check HH coverage: avcn (GBC; does it also cover SBC?), mntb, mso,
+    LSO. No LNTB model; fine while LNTBCs2MSO = 0.
+[ ] Fix ONE calibration procedure in advance and apply it to both
+    models: same target (EPSP/threshold ratio or rate at best ILD/ITD),
+    same data, same tolerance. Weights differ by construction (nS point
+    conductance vs uS dendritic); the procedure is what must match.
+    Also fixes the known GBC mismatch (0.48x spikes, +0.315 ms).
+[ ] Judge both on held-out metrics not used for calibration (latency,
+    jitter, ITD tuning, click curves). "Better" = closer to experimental
+    data at equal calibration effort.
+[ ] Open-loop swap: one stage at a time, HH population gets the same NEST
+    input spikes as the LIF one.
+[ ] Closed-loop chain: HH outputs drive the next stage (NEST
+    spike_generator or NEURON).
+[ ] Set an equivalence margin in advance (e.g. smaller than seed-to-seed
+    spread); paired seeds, TOST.
+[ ] Compare at three levels:
+    [ ] Spikes: rate, first-spike latency and jitter, vector strength,
+        coincidence factor Gamma or van Rossum distance.
+    [ ] Tuning: ILD50 and slope; MSO best ITD, CD, CP, half-width; LSO
+        click-ITD curve (Beiderbeck 2018, where LIF likely fails).
+    [ ] Population code: Fisher information, 2- and 4-channel decoder
+        accuracy.
+[ ] For every feature LIF misses, search the LIF parameter space (OAT /
+    global sweep tools): if some setting reproduces it, it was
+    calibration; if none does, it is a structural limit (expected for
+    LSO post-inhibitory facilitation).
+[ ] Optional: aeif_cond_beta as an intermediate model to attribute
+    differences to subthreshold adaptation or spike initiation.
+[ ] Expected: rates, rate-level and ILD tuning agree; differences in
+    sub-ms timing (low-threshold K+ in GBC/MNTB/MSO, LSO click-ITD
+    facilitation, multi-spike responses).
+[ ] Decision (do NOT convert the whole network to HH):
+    - LIF matches at the code level (tuning, population information),
+      even if spikes differ -> keep LIF; report as a result.
+    - Failure confined to one population -> upgrade only that one, to a
+      reduced model (AdEx, or LIF + low-threshold K+), not full HH.
+    - HH cells stay the reference; same IC conclusions with both models
+      = robustness argument.
+
+==========================================================================
+STEP 2: PARAMETER PROVENANCE AND VALIDATION TARGETS
+==========================================================================
+
+Two tables, built once and extended at every later step. Start the rows
+for the HH weight calibration (EPSC/EPSP sizes, thresholds) already
+during Step 1.
+
+[ ] Provenance table: one row per parameter.
+[ ] Classify each parameter: human (anatomy, cochlea, HRTF, delays),
+    conserved across mammals (intensive), or weakly supported.
+[ ] Validation target table: one row per population x metric.
+[ ] Rule: intensive parameters (tau_m = C/g_L, threshold and reset
+    relative to E_L, EPSP/threshold, synaptic tau, refractory period)
+    from rodent data at physiological temperature or Q10-corrected;
+    extensive ones (C, g_L, weights) scaled together, with human cell
+    sizes used in the reconstruction.
+
+Provenance table columns:
+  Parameter | Value | Species | Preparation | Temperature (C) |
+  Q10 correction | Intensive/extensive | Support | Source
+
+Validation target table columns:
+  Population | Metric | Target value | Spread | Species | Stimulus | Source
+
+==========================================================================
+STEPS 3-5: CALIBRATE THE SOC BASELINE
+==========================================================================
+
+The output of these three steps is a frozen baseline (v1). Sweeps run
+before v1 cannot be merged with sweeps run after it.
+
+--- Step 3: Monaural populations ---
+[ ] Lengthen the simulation for this step (>= 200 ms tones) to classify
+    PSTH types.
+[ ] SBC, GBC, MNTB, LNTB vs targets: PSTH class (primary-like,
+    primary-with-notch), vector strength and synchrony gain, entrainment,
+    rate-level curves, first-spike latency and jitter, spontaneous rate.
+[ ] Candidate sources: Blackburn & Sachs 1989; Joris et al. 1994; Smith,
+    Joris & Yin 1998; Kopp-Scheinpflug et al. 2008/2011.
+[ ] Retune populations outside the targets.
+
+--- Step 4: ABR waves I-III ---
+[ ] Check multicompartment parameters against the provenance table;
+    apply human cell sizes here (they set dipole and ABR amplitude).
+[ ] Fit absolute delays to human wave I-III latencies, keeping relative
+    E/I timing (dt_syn) fixed. Use the dt_invariance results to see how
+    much absolute delays matter.
+
+--- Step 5: Binaural baseline ---
+[ ] LSO: rate-ILD at several CFs and levels; envelope ITD (Joris & Yin
+    1995); click ITD (Beiderbeck 2018).
+[ ] MSO: ITD functions at several tones per neuron -> CD and CP; best ITD
+    vs BF (Brand 2002, Pecka 2008, Franken 2015).
+[ ] Homogeneous null: does the cochlea alone produce the CD-BF and CD-CP
+    correlations?
+[ ] If not: per-synapse distributions of delays and weights (nest.random
+    in syn_spec), starting with the inhibitory timing to the MSO.
+[ ] Freeze baseline v1.
+
+==========================================================================
+STEP 6: INFRASTRUCTURE
+==========================================================================
+
+Runs alongside Steps 3-5. It makes every later rerun cheap when the
+baseline changes.
+
+[ ] Generalize main_ild50_sweep.py into a protocol framework: stimulus
+    set x parameter overrides x seeds -> metric extractor.
+[ ] Keep: config names from non-default overrides, common random numbers
+    across configs, skipping tasks whose output exists, SLURM submit
+    scripts.
+[ ] Save population summaries, not only one LSO neuron.
+[ ] Make the simulation duration (TIME_SIMULATION) a protocol parameter.
+
+==========================================================================
+STEP 7: SOC SENSITIVITY ANALYSIS
+==========================================================================
+
+--- Step 7: Sensitivity analysis on baseline v1 ---
+[ ] Rerun the ILD OAT at several CFs and levels.
+[ ] MSO ITD OAT: best IPD, CD, CP, slope at midline, spread of the CD-CP
+    scatter.
+[ ] LSO ITD OAT: trough position and depth, click-ITD curve.
+[ ] Global analysis (Morris, then Sobol or a GP surrogate) on the 5-8
+    parameters selected by OAT.
+[ ] Cross-check influential, weakly supported parameters against the
+    provenance table.
+
+==========================================================================
+STEPS 8-10: DNLL AND IC, THE IC CODE, DECODING HYPOTHESIS
+==========================================================================
+
+--- Step 8: Build and validate DNLL and IC ---
+Anatomy and physiology only; no decoding hypothesis influences the
+parameters.
+[ ] Read Luling et al. 2011, Lingner et al. 2018, and IC/DNLL anatomy and
+    physiology (Pecka 2007; Burger & Pollak 2001; Li & Kelly 1992). Add
+    rows to both tables.
+[ ] Minimal IC: ipsilateral MSO (excitatory), contralateral LSO
+    (excitatory), ipsilateral LSO (glycinergic inhibitory), contralateral
+    CN.
+[ ] DNLL as a separate module (bilateral GABA, commissure of Probst);
+    measure what it changes.
+[ ] Validate against McAlpine et al. 2001 (best ITD vs BF in IC) and
+    Luling et al. 2011 (frequency invariance).
+[ ] Extend the ABR to lateral lemniscus and IC; fit waves IV-V.
+[ ] LIF vs HH spot check for the IC, if an HH IC model is available.
+[ ] Freeze the IC (baseline v2) before Step 9.
+
+--- Step 9: Describe the IC code ---
+[ ] Stimuli: HRTF angles, ITD only, ILD only; several levels and
+    frequencies; tones, noise, clicks.
+[ ] IC code: tuning shapes, distribution of best azimuths, hemispheric
+    symmetry, level invariance, frequency invariance, how frequency
+    channels combine.
+[ ] Information per stage (ANF -> SOC -> IC): Fisher information and
+    optimal-decoder accuracy vs azimuth; where the IC preserves, loses
+    or transforms spatial information.
+[ ] Sensitivity of the IC code to IC/DNLL parameters (reuse Step 7
+    tools).
+
+--- Step 10: Decoding hypothesis ---
+[ ] Reference candidates: 2-channel (left vs right), 4-channel (MSO +
+    LSO paths per hemisphere, Lingner 2018), pattern/optimal (Goodman
+    2013), plus whatever the Step 9 code suggests.
+[ ] Metrics: accuracy, level and frequency invariance, predicted JNDs vs
+    Lingner 2012, fraction of optimal-decoder information each readout
+    keeps.
+[ ] Ablations: remove one channel (e.g. the LSO path) and check what
+    breaks.
+[ ] Optional: gerbil vs human head size and frequency, to test Box 3 of
+    Pecka & Encke (Harper & McAlpine 2004).
+
+==========================================================================
+STEPS 11-12: ADAPTATION AND PATHOLOGIES
+==========================================================================
+
+--- Step 11: Adaptation ---
+[ ] Longer stimuli that change within one simulation (adapter -> probe).
+[ ] Adaptation mechanisms: GABA_B in the MSO (Stange et al. 2013); level
+    adaptation in the inputs (Gleiss et al. 2019).
+[ ] Test the four-channel adaptation predictions of Lingner et al. 2018.
+
+--- Step 12: Pathologies ---
+Swap in pathological parameters and rerun Steps 9-10 unchanged, so
+differences are directly comparable with the healthy model.
+[ ] Ataxia (params_ataxia.py, Kv3): changes in ABR, SOC/IC tuning, IC
+    code and decoder performance.
+[ ] Cochlear implants: electrical ANF input; ITD/ILD coding, IC code and
+    decoders (Laback et al. 2015).
+
+==========================================================================
+RE-ENTRY RULES AND READING LIST
+==========================================================================
+
+If a step changes the baseline, rerun what depends on it. Step 6 keeps
+that cheap.
+
+- Heterogeneity added in Step 5 -> rerun Step 7.
+- Delays changed in Step 8 (ABR waves IV-V) -> rerun Step 7 for
+  affected populations.
+- IC/DNLL changed after the freeze -> rerun Steps 9-10.
+- An HH-driven population upgrade in Step 1 -> recalibrate that
+  population in Steps 3-5.
+
+Papers to get (not in Zotero yet): Lingner et al. 2018, Sci Rep
+(four-channel model).
+Already in Zotero: Pecka & Encke 2020; Luling et al. 2011; Lingner et al.
+2012; Beiderbeck et al. 2018; Pecka et al. 2008; Laback et al. 2015.
