@@ -166,13 +166,14 @@ def plot_ild50_vs_dt(df, eff_offset=None):
     df = df.sort_values("dt_syn")
     ok = df["ok"].astype(bool)
     base = df[df["config"] == "baseline"]["dt_syn"]
-    fig, axes = plt.subplots(1, 3, figsize=(12, 3.6))
+    fig, axes = plt.subplots(1, 3, figsize=(14, 4))
     ax = axes[0]
-    ax.errorbar(df["dt_syn"][ok], df["delta_ild50"][ok],
-                yerr=[df["delta_ild50"][ok] - df["delta_lo"][ok], df["delta_hi"][ok] - df["delta_ild50"][ok]],
+    ax.errorbar(df["dt_syn"][ok], df["ild50"][ok],
+                yerr=[df["ild50"][ok] - df["ild50_lo"][ok], df["ild50_hi"][ok] - df["ild50"][ok]],
                 fmt="o-", color="k", ms=4, capsize=2)
-    ax.plot(df["dt_syn"][~ok], df["delta_ild50"][~ok], "x", color="C3", label="failed fit")
-    ax.set_ylabel("ΔILD50 vs baseline [dB]")
+    ax.plot(df["dt_syn"][~ok], df["ild50"][~ok], "x", color="C3", label="failed fit")
+    ax.axhline(float(df[df["config"] == "baseline"]["ild50"].iloc[0]), color="C3", ls=":", lw=0.8)
+    ax.set_ylabel("ILD50 [dB]")
     axes[1].plot(df["dt_syn"], df["max_rate"], "o-", ms=4, label="max")
     axes[1].plot(df["dt_syn"], df["min_rate"], "o-", ms=4, label="min")
     axes[1].set_ylabel("LSO rate [Hz]")
@@ -183,11 +184,15 @@ def plot_ild50_vs_dt(df, eff_offset=None):
         ax.axvline(0, color="0.6", lw=0.8)
         for b in base:
             ax.axvline(b, color="C3", ls="--", lw=0.8)
-        ax.set_xlabel("Δt_syn [ms]  (<0 inhibition leads)")
+        ax.set_xlabel("Δt_syn [ms]")
         if eff_offset is not None and np.isfinite(eff_offset):
             top = ax.secondary_xaxis("top", functions=(lambda x: x + eff_offset, lambda x: x - eff_offset))
             top.set_xlabel("Δt_eff at ILD 0 [ms]")
-    fig.tight_layout()
+    note = "Δt < 0: inhibition leads.  Red dashed: baseline."
+    if eff_offset is not None and np.isfinite(eff_offset):
+        note += f"  Top axis: Δt_eff at contra {REF_LEVEL:g} dB (ILD 0)."
+    fig.text(0.5, 0.01, note, ha="center", fontsize=9)
+    fig.tight_layout(rect=(0, 0.05, 1, 1))
     return fig
 
 
@@ -226,7 +231,7 @@ def plot_dt_eff(df, timing):
                      color="k", ms=5, label=src)
     axes[1].set_xlabel("Δt_syn [ms]")
     axes[1].set_ylabel("Δt_eff at the ILD50 level [ms]")
-    axes[1].set_title("constant → ILD50 set by a fixed inhibitory lead", fontsize=9)
+    axes[1].set_title("constant → ILD50 set by a fixed inhibitory lag", fontsize=9)
     axes[1].legend(fontsize=8)
     fig.tight_layout()
     return fig
