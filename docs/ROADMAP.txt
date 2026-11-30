@@ -10,8 +10,13 @@ NEURON network integration: the colleague's multicompartment NEURON network
   (ANF -> MSO/LSO, population-specific currents and morphology, spikes passed
   between stages as GDF files from the terminal axon compartment), once their
   PR is merged. It drives the LFP/ABR and is the HH side of the comparison below
-HH vs LIF comparison, on the input trees of a few LSO and MSO neurons.
-  Keep LIF unless it fails at the tuning level; upgrade only the failing population
+Point-HH network (bridge LIF <-> multicompartment): the same NEST network with every population
+  as a literature-validated HH point neuron (NESTML; MNTB = Macica Kv3.1 model, SBC/GBC =
+  Rothman & Manis 2003, MSO/LSO/LNTB from the literature). Same topology, convergence and delays;
+  synaptic weights retuned to the same targets. Each step changes one thing: LIF -> HH point
+  (membrane dynamics), HH point -> multicompartment (morphology, dipoles).
+  Cells validated alone first (simulate/validate_cell.py), then in the network (same targets).
+  IC and decoding stay on LIF unless HH meets the targets clearly better by the SOC freeze
 Species and temperature scaling: human anatomy, cochlea, HRTF and delays;
   neuron dynamics from other mammals, corrected to 37 °C (Q10)
 
@@ -64,15 +69,17 @@ W0  Fri 27-Sun 29 Nov  [late: folded into W1 Mon-Tue]
     Ask the colleague for a firm NEURON PR date
     | - | Ashida 2026 (reread); Rothman & Manis 2003
     | pipeline runs with caching
-W1  30 Nov-6 Dec   SBC/GBC/MNTB/LNTB tuning; fit ABR wave I-III delays
+W1  30 Nov-6 Dec   SBC/GBC/MNTB/LNTB tuning; fit ABR wave I-III delays; NEURON PR merged
+    (30 Nov): point-HH network started, MNTB (Macica) cell validation
     | baseline monaural runs | Grothe, Pecka & McAlpine 2010 (Physiol Rev)
     | monaural metrics in range
-W2  7-13 Dec       monaural sensitivity and fixes; start LSO rate-ILD Thu
+W2  7-13 Dec       monaural sensitivity and fixes; start LSO rate-ILD Thu;
+    HH SBC/GBC/LNTB cells validated, HH monaural network on the monaural protocol
     | monaural sensitivity | Beiderbeck 2018; Ashida et al. 2024; Joris & Yin 1995;
       Tollin & Yin 2005
     | FREEZE MONAURAL (Fri 11 Dec)
 W3  14-20 Dec      LSO click rate-ITD with dt sweeps; MSO rate-ITD; check LIF;
-    HH vs LIF if PR merged
+    HH MSO/LSO cells, HH binaural network vs LIF
     | ILD50/ITD sweeps | Brand 2002; Pecka 2008; Tollin & Yin 2002; Stange-Marten 2017
     | PR go/no-go (Fri 18 Dec)
 W4  21-27 Dec      GABA_B in MSO, input level adaptation; SOC sensitivity; define
@@ -116,11 +123,12 @@ Mon 8 Feb  travel to Trieste
     Apostolides): note anything to reference. 11 Feb 13:30: talk
 
 Decision rules
-- NEURON PR not merged by 18 Dec: keep LIF, HH vs LIF after the conference
+- NEURON PR merged 30 Nov. Point-HH network is first in the cut order: if it slips, keep the
+  validated HH cells and finish the network after the conference
 - LIF fails on LSO post-inhibitory facilitation: upgrade only the LSO to an active IF model
 - ABR delay fits slip: use literature delays, refit later
 - Week 5 is the safety valve: if the SOC freeze slips, start the batch later and
   freeze the IC by ~13 Jan
 - The altered condition is non-negotiable. Cut order if needed:
-  1. HH vs LIF  2. exhaustive LNTB tuning  3. extra levels and subjects  4. adapter->probe (last)
+  1. point-HH network  2. exhaustive LNTB tuning  3. extra levels and subjects  4. adapter->probe (last)
 - Reading overflow: push a hot week's reading to W10-11, never the speaker reading
