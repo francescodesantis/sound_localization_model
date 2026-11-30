@@ -22,7 +22,7 @@ Usage (run from plot/):
     python monaural_metrics.py <config_dir> [--oct 0.05] [--out <dir>] [--ref-level 60]
     e.g. python monaural_metrics.py ../results/spike_cache/monaural/baseline__eda0ccb6
 Outputs (<config_dir>/analysis/ by default): tone_metrics.csv, rate_level.csv, click_metrics.csv,
-psth.pdf, rate_level.pdf, vs.pdf, latency.pdf, click.pdf.
+targets_check.csv, psth.pdf, rate_level.pdf, vs.pdf, latency.pdf, click.pdf.
 """
 import argparse
 from pathlib import Path
@@ -244,7 +244,8 @@ def rate_level(df):
 
         thr, l90 = cross(0.1), cross(0.9)
         top = r[-1] / rmax if rmax > 0 else np.nan
-        rows.append(dict(pop=pop, freq_hz=f, spont=spont, max_rate=rmax, threshold_db=thr,
+        rows.append(dict(pop=pop, freq_hz=f, spont=spont, max_rate=rmax, rate_sust_max=g["rate_sust"].iloc[-1],
+                         threshold_db=thr,
                          dynamic_range_db=l90 - thr, rate_at_max_level_frac=top))
     return pd.DataFrame(rows)
 
@@ -289,6 +290,59 @@ def click_metrics(run, side, pop):
         v = np.concatenate(band_fsl[b]) if band_fsl[b] else np.zeros(0)
         row[f"fsl_{b[0]}_{b[1]}"] = np.median(v) if len(v) else np.nan
     return row
+
+
+# =============================================================================
+# Targets
+# =============================================================================
+
+
+def check_targets(df, rl, cdf):
+    """Compare the metrics with monaural_targets.TARGETS -> DataFrame with status ok / low / high /
+    missing (stimulus or population not simulated) / wrong class."""
+    import monaural_targets as T
+
+    def tone_val(pop, freq, col):
+        r = df[(df["pop"] == pop) & (df["freq_hz"] == freq) & (df["level_db"] == T.REF_LEVEL)] if len(df) else df
+        return r[col].iloc[0] if len(r) else None
+
+    def rl_val(pop, col):
+        r = rl[(rl["pop"] == pop) & (rl["freq_hz"] == T.CF_RATE_FREQ)] if len(rl) else rl
+        return r[col].iloc[0] if len(r) else None
+
+    def click_onset(pop):
+        r = cdf[(cdf["pop"] == pop) & (cdf["level_db"] == T.CLICK_LEVEL)] if len(cdf) else cdf
+        return r["onset_latency"].iloc[0] if len(r) else None
+
+    rows = []
+    for pop, metric, lo, hi, note in T.TARGETS:
+        if metric == "spont":
+            v = df[df["pop"] == pop]["spont"].mean() if len(df) and (df["pop"] == pop).any() else None
+        elif metric in ("rate_sust_max", "dynamic_range_db"):
+            v = rl_val(pop, metric)
+        elif metric == "vs_low":
+            v = tone_val(pop, T.VS_FREQ, "vs")
+        elif metric == "cv":
+            v = tone_val(pop, T.CV_FREQ, "cv")
+        elif metric == "psth_class":
+            v = tone_val(pop, T.CLASS_FREQ, "psth_class")
+        elif metric.startswith("click_delay_re_"):
+            a, b = click_onset(pop), click_onset(metric[len("click_delay_re_"):])
+            v = None if a is None or b is None else a - b
+        elif metric == "abr_I_III":
+            a, b = click_onset(pop), click_onset("parrot_ANF")
+            v = None if a is None or b is None else a - b
+        else:
+            raise ValueError(metric)
+        if v is None or (not isinstance(v, str) and not np.isfinite(v)):
+            status = "missing"
+        elif metric == "psth_class":
+            status = "ok" if v in lo else "wrong class"
+        else:
+            status = "ok" if lo <= v <= hi else ("low" if v < lo else "high")
+        target = "/".join(lo) if metric == "psth_class" else f"{lo:g}-{hi:g}"
+        rows.append(dict(pop=pop, metric=metric, model=v, target=target, status=status, note=note))
+    return pd.DataFrame(rows)
 
 
 # =============================================================================
@@ -428,11 +482,15 @@ def analyze(config_dir, half_oct=HALF_OCT, out=None, ref_level=60):
         plot_psth(df, out, ref_level)
         plot_rate_level(df, out)
         plot_vs_latency(df, out, ref_level)
+    else:
+        rl = pd.DataFrame()
     cdf = pd.DataFrame(click_rows)
     if len(cdf):
         cdf.drop(columns="_psth").sort_values(["level_db", "onset_latency"]).to_csv(out / "click_metrics.csv", index=False)
         plot_click(click_rows, out)
-    return df, cdf, out
+    chk = check_targets(df, rl, cdf)
+    chk.to_csv(out / "targets_check.csv", index=False)
+    return df, cdf, chk, out
 
 
 if __name__ == "__main__":
@@ -442,7 +500,7 @@ if __name__ == "__main__":
     ap.add_argument("--out", default=None)
     ap.add_argument("--ref-level", type=float, default=60, help="level for the PSTH and VS figures [dB]")
     a = ap.parse_args()
-    df, cdf, out = analyze(a.config_dir, a.oct, a.out, a.ref_level)
+    df, cdf, chk, out = analyze(a.config_dir, a.oct, a.out, a.ref_level)
     pd.set_option("display.width", 200, "display.max_columns", 30)
     if len(df):
         print(df[df["level_db"] == a.ref_level][["pop", "freq_hz", "n_neurons", "spont", "rate", "rate_sust",
@@ -450,4 +508,10 @@ if __name__ == "__main__":
                                                   "cv"]].round(3).to_string(index=False))
     if len(cdf):
         print(cdf.drop(columns="_psth").round(3).to_string(index=False))
+    print("\nTargets (docs/MONAURAL_TARGETS.txt, plot/monaural_targets.py):")
+    c = chk.copy()
+    c["model"] = c["model"].map(lambda v: v if isinstance(v, str) or v is None else round(float(v), 3))
+    print(c[["pop", "metric", "model", "target", "status"]].to_string(index=False))
+    n_ok, n_tot = int((c["status"] == "ok").sum()), int((c["status"] != "missing").sum())
+    print(f"{n_ok}/{n_tot} checked targets in range ({int((c['status'] == 'missing').sum())} missing)")
     print(f"\noutputs: {out}")
