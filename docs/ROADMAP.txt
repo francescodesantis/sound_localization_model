@@ -1,5 +1,5 @@
 SOUND LOCALIZATION MODEL: RESEARCH ROADMAP
-(short version, 2026-11-01; the detailed version is in git history, commit 1798176)
+(short version, 2026-11-01, schedule added 2026-11-30; the detailed version is in git history, commit 1798176)
 
 0. Reframing
 Goal: understand how the IC codes the angle, level and frequency of a single
@@ -50,5 +50,77 @@ Adaptation test (adapter -> probe, longer stimuli): compare each decoder's
   predicted perceptual shifts with Lingner 2018, the key test of the 4-channel model
 
 5. Pathologies (rerun step 4 unchanged, with pathological parameters)
+Peripheral hearing loss, ideally asymmetric: the altered condition for the
+  Trieste talk (non-negotiable). Defined in week 4, run with the SOC batch in week 5
 Ataxia (PW work on HH models)
 Cochlear implants
+
+
+6. Schedule: 27 Nov 2026 -> Trieste conference 9-12 Feb 2027 (talk Thu 11 Feb 13:30)
+Format: main work | cluster in parallel | reading | milestone
+
+W0  Fri 27-Sun 29 Nov  [late: folded into W1 Mon-Tue]
+    Infrastructure: longer tones, spike caching, metrics pipeline.
+    Ask the colleague for a firm NEURON PR date
+    | - | Ashida 2026 (reread); Rothman & Manis 2003
+    | pipeline runs with caching
+W1  30 Nov-6 Dec   SBC/GBC/MNTB/LNTB tuning; fit ABR wave I-III delays
+    | baseline monaural runs | Grothe, Pecka & McAlpine 2010 (Physiol Rev)
+    | monaural metrics in range
+W2  7-13 Dec       monaural sensitivity and fixes; start LSO rate-ILD Thu
+    | monaural sensitivity | Beiderbeck 2018; Ashida et al. 2024; Joris & Yin 1995;
+      Tollin & Yin 2005
+    | FREEZE MONAURAL (Fri 11 Dec)
+W3  14-20 Dec      LSO click rate-ITD with dt sweeps; MSO rate-ITD; check LIF;
+    HH vs LIF if PR merged
+    | ILD50/ITD sweeps | Brand 2002; Pecka 2008; Tollin & Yin 2002; Stange-Marten 2017
+    | PR go/no-go (Fri 18 Dec)
+W4  21-27 Dec      GABA_B in MSO, input level adaptation; SOC sensitivity; define
+    the hearing-loss condition; pilot batch ~23 Dec
+    | SOC sensitivity, pilot | Stange 2013; Magnusson 2008; Gleiss, Encke et al. 2019;
+      Dahmen 2010
+    | FREEZE SOC (Sun 27 Dec)
+W5  28 Dec-3 Jan   build DNLL/IC on pilot cache; decoder code on synthetic data
+    | full SOC batch: normal + hearing loss, adapter->probe included
+    | Pecka 2007 (DNLL); McAlpine 2001; Wang et al. 2014; Liu et al. 2010
+    | SOC cache ready
+W6  4-10 Jan       IC validation; ABR wave IV-V delays
+    | IC on full cache | Day & Delgutte 2013; Goodman et al. 2013; Grothe & Pecka 2014;
+      Groh et al. 2003
+    | FREEZE IC (Sun 10 Jan)
+W7  11-17 Jan      IC code: angle, level, frequency tuning under HRTF, ITD-only,
+    ILD-only; first look at hearing-loss IC
+    | IC runs, more seeds | Lingner 2018; Ihlefeld 2019; Litovsky 2002; Laumen 2016
+    | IC code characterized
+W8  18-24 Jan      decoders (2-ch, 4-ch, pattern); invariance; adapter->probe vs
+    Lingner; normal vs hearing loss through the same decoders
+    | re-runs | Macpherson & Middlebrooks 2002; Dietz et al. 2018;
+      Francl & McDermott 2022; Joris & van der Heijden 2019
+    | step 4 results
+W9  Mon 25-Wed 27 Jan  buffer, then final figures chosen with the talk in mind
+    | RESEARCH BLOCK DONE (Wed 27 Jan)
+W10 Thu 28 Jan-Wed 3 Feb  talk draft: basics + no-map hook; model, validation,
+    IC code, decoders, altered condition
+    | reading (speakers) Pecka: Amaro 2021; Ferreiro 2022; Muller et al. 2023;
+      Pecka, Leibold & Grothe chapter. King: Bajo 2010; Keating, Dahmen & King 2013;
+      Keating & King 2015. Groh: Groh et al. 2001; Gruters 2018; Caruso 2018
+    | full draft by Tue 2 Feb
+W11 Thu 4-Sun 7 Feb  rehearsal Thu 4 Feb (lab/Alberto); revise; 17-18 min + questions;
+    backup slides for expected questions
+    | reading Apostolides: Oberle 2022; Quass 2024; Shi 2024. Salles: TINS forum on bat
+      spatial coding; Salles 2020. Tanev: Carbajal & Malmierca 2018. Skim: Priesemann
+      criticality review; Neri and Iacaruso lab pages
+    | FINAL TALK (Sun 7 Feb)
+Mon 8 Feb  travel to Trieste
+9-12 Feb   conference. 10 Feb auditory session (King, Tanev, Pecka, Salles,
+    Apostolides): note anything to reference. 11 Feb 13:30: talk
+
+Decision rules
+- NEURON PR not merged by 18 Dec: keep LIF, HH vs LIF after the conference
+- LIF fails on LSO post-inhibitory facilitation: upgrade only the LSO to an active IF model
+- ABR delay fits slip: use literature delays, refit later
+- Week 5 is the safety valve: if the SOC freeze slips, start the batch later and
+  freeze the IC by ~13 Jan
+- The altered condition is non-negotiable. Cut order if needed:
+  1. HH vs LIF  2. exhaustive LNTB tuning  3. extra levels and subjects  4. adapter->probe (last)
+- Reading overflow: push a hot week's reading to W10-11, never the speaker reading
