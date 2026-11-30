@@ -76,6 +76,9 @@ def resample_binaural_sound(binaural_sound: Sound):
 # Main Model Function
 # =============================================================================
 
+RIGHT_EAR_SEED_OFFSET = 1_000_000
+
+
 @memory.cache
 def sound_to_spikes(sound, condition_val, params, plot_spikes=False) -> AnfResponse:
 
@@ -137,7 +140,11 @@ def sound_to_spikes(sound, condition_val, params, plot_spikes=False) -> AnfRespo
             data,
             fs,
             cf=cf,
-            seed=rng_seed,
+            # run_zilany2014 re-seeds numpy on every call: with one seed for both ears, the spike
+            # generator noise was shared, and identical sounds gave identical left/right ANF spike
+            # trains. Independent noise per ear; the offset keeps the right-ear seed clear of the
+            # left-ear seeds of other runs (consecutive rng_seed values).
+            seed=rng_seed + (RIGHT_EAR_SEED_OFFSET if channel == "R" else 0),
             **coch_par
         )
 

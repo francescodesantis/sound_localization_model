@@ -1,0 +1,200 @@
+# hh_mntb_macica: single-compartment HH model of the MNTB principal cell.
+#
+# Channel equations from F. De Santis' NESTML MNTB model (separate project), after the Kv3.1 MNTB
+# model of the Kaczmarek lab (Wang et al. 1998; Macica et al. 2003): Na (m^3 h), Kv3.1
+# (n^3 (0.8 + 0.2 p)), low-threshold K (l r) and leak. Gating rates alpha/beta = k * exp(eta * V).
+#
+# Changes from the original, for the point-HH brainstem network:
+#   - synapses: conductance-based beta functions for excitation and inhibition, as iaf_cond_beta
+#     (weight = peak conductance in nS; inhibitory connections have negative weights), so the
+#     network wiring of BrainstemModel can be reused unchanged;
+#   - temperature: each factor is q10_x^((celsius - T_kin) / 10). T_kin = 22 degC: the source
+#     slices were recorded at room temperature (22-25 degC). Default celsius = T_kin, i.e. all
+#     factors 1 and the original model. Q10 values for 37 degC (defaults below):
+#       Na activation m 2.2, Na inactivation h 2.9 (rat nerve, 20-37 degC; Schwarz & Eikhof 1987);
+#       K gates n, p, l, r 3.0 (Rothman & Manis 2003 / cnmodel convention; Kv1 3-4, Ranjan 2019);
+#       maximal conductances: Na 2.0 (R&M 2003 / cnmodel), KLT 2.0 (gKL, Cao & Oertel 2005),
+#       Kv3.1 1.0 (gKH unaffected by temperature, Cao & Oertel 2005); leak not scaled.
+#   - no Ih (as the original).
+# Spike: emitted at the peak of an action potential above 0 mV (as the original), i.e. ~0.1-0.2 ms
+# after the upstroke threshold crossing.
+
+model hh_mntb_macica_neuron:
+    state:
+        V_m mV = V_m_init
+        V_m_old mV = V_m_init
+        refr_t ms = 0 ms
+        n real = alpha_n_init / (alpha_n_init + beta_n_init)
+        p real = alpha_p_init / (alpha_p_init + beta_p_init)
+        l real = alpha_l_init / (alpha_l_init + beta_l_init)
+        r real = alpha_r_init / (alpha_r_init + beta_r_init)
+        m real = alpha_m_init / (alpha_m_init + beta_m_init)
+        h real = alpha_h_init / (alpha_h_init + beta_h_init)
+
+        g_ex real = 0
+        g_ex$ real = g_E_const * (1 / tau_syn_rise_E - 1 / tau_syn_decay_E)
+        g_in real = 0
+        g_in$ real = g_I_const * (1 / tau_syn_rise_I - 1 / tau_syn_decay_I)
+
+    equations:
+        # =====================================================
+        # Synapses: beta conductances (iaf_cond_beta)
+        # =====================================================
+        kernel g_ex' = g_ex$ - g_ex / tau_syn_rise_E,
+               g_ex$' = -g_ex$ / tau_syn_decay_E
+        kernel g_in' = g_in$ - g_in / tau_syn_rise_I,
+               g_in$' = -g_in$ / tau_syn_decay_I
+        inline I_syn_exc pA = convolve(g_ex, exc_spikes) * nS * (E_ex - V_m)
+        inline I_syn_inh pA = convolve(g_in, inh_spikes) * nS * (E_in - V_m)
+
+        # =====================================================
+        # Ionic currents
+        # =====================================================
+        inline I_Na pA = phi_gNa * g_Na * m * m * m * h * (E_Na - V_m)
+        inline I_Kv3_1 pA = phi_gKv3 * g_Kv3_1 * n * n * n * (0.8 + 0.2 * p) * (E_Kv3_1 - V_m)
+        inline I_K_LT pA = phi_gKLT * g_K_LT * l * r * (E_K_LT - V_m)
+        inline I_L pA = g_L * (E_L - V_m)
+
+        # =====================================================
+        # Gating (rates x phi_m / phi_h / phi_K, the temperature factors)
+        # =====================================================
+        inline alpha_n real = k_alpha_n * exp(eta_alpha_n * (V_m / mV))
+        inline beta_n real = k_beta_n * exp(eta_beta_n * (V_m / mV))
+        n' = phi_K * (alpha_n * (1.0 - n) - beta_n * n) / ms
+
+        inline alpha_p real = k_alpha_p * exp(eta_alpha_p * (V_m / mV))
+        inline beta_p real = k_beta_p * exp(eta_beta_p * (V_m / mV))
+        p' = phi_K * (alpha_p * (1.0 - p) - beta_p * p) / ms
+
+        inline alpha_l real = k_alpha_l * exp(eta_alpha_l * (V_m / mV))
+        inline beta_l real = k_beta_l * exp(eta_beta_l * (V_m / mV))
+        l' = phi_K * (alpha_l * (1.0 - l) - beta_l * l) / ms
+
+        inline alpha_r real = k_alpha_r * exp(eta_alpha_r * (V_m / mV))
+        inline beta_r real = k_beta_r * exp(eta_beta_r * (V_m / mV))
+        r' = phi_K * (alpha_r * (1.0 - r) - beta_r * r) / ms
+
+        inline alpha_m real = k_alpha_m * exp(eta_alpha_m * (V_m / mV))
+        inline beta_m real = k_beta_m * exp(eta_beta_m * (V_m / mV))
+        m' = phi_m * (alpha_m * (1.0 - m) - beta_m * m) / ms
+
+        inline alpha_h real = k_alpha_h * exp(eta_alpha_h * (V_m / mV))
+        inline beta_h real = k_beta_h * exp(eta_beta_h * (V_m / mV))
+        h' = phi_h * (alpha_h * (1.0 - h) - beta_h * h) / ms
+
+        # =====================================================
+        # Membrane equation
+        # =====================================================
+        V_m' = (I_Na + I_Kv3_1 + I_K_LT + I_L + I_syn_exc + I_syn_inh + I_e + I_stim) / C_m
+        refr_t' = -1e3 * ms/s
+
+    parameters:
+        # Membrane
+        V_m_init mV = -63.0 mV
+        C_m pF = 10 pF
+        g_Na nS = 500.0 nS
+        g_Kv3_1 nS = 150.0 nS
+        g_K_LT nS = 20.0 nS
+        g_L nS = 2.0 nS
+        E_Na mV = 50.0 mV
+        E_Kv3_1 mV = -80.0 mV
+        E_K_LT mV = -80.0 mV
+        E_L mV = -63.0 mV
+        I_e pA = 0.0 pA
+        refr_T ms = 0.6 ms
+
+        # Temperature
+        celsius real = 22.0      # simulation temperature [degC]
+        T_kin real = 22.0        # temperature of the rate constants [degC] (slices at 22-25 degC)
+        q10_m real = 2.2         # Na activation rates
+        q10_h real = 2.9         # Na inactivation rates
+        q10_K real = 3.0         # K gating rates (n, p, l, r)
+        q10_gNa real = 2.0       # maximal conductances
+        q10_gKLT real = 2.0
+        q10_gKv3 real = 1.0
+
+        # Synapses (as iaf_cond_beta; the network overrides them from params.py)
+        E_ex mV = 0 mV
+        E_in mV = -75 mV
+        tau_syn_rise_E ms = 0.1 ms
+        tau_syn_decay_E ms = 0.6 ms
+        tau_syn_rise_I ms = 0.5 ms
+        tau_syn_decay_I ms = 2.0 ms
+
+        # Kv3.1
+        k_alpha_n real = 0.2719
+        eta_alpha_n real = 0.04
+        k_beta_n real = 0.1974
+        eta_beta_n real = 0
+        k_alpha_p real = 0.00713
+        eta_alpha_p real = -0.1942
+        k_beta_p real = 0.0935
+        eta_beta_p real = 0.0058
+
+        # K_LT
+        k_alpha_l real = 1.2
+        eta_alpha_l real = 0.03512
+        k_beta_l real = 0.2248
+        eta_beta_l real = -0.0319
+        k_alpha_r real = 0.0438
+        eta_alpha_r real = -0.0053
+        k_beta_r real = 0.0562
+        eta_beta_r real = -0.0047
+
+        # Na
+        k_alpha_m real = 76.4
+        eta_alpha_m real = 0.037
+        k_beta_m real = 6.93
+        eta_beta_m real = -0.043
+        k_alpha_h real = 0.000533
+        eta_alpha_h real = -0.0909
+        k_beta_h real = 7.87
+        eta_beta_h real = 0.0691
+
+    internals:
+        phi_m real = q10_m ** ((celsius - T_kin) / 10)
+        phi_h real = q10_h ** ((celsius - T_kin) / 10)
+        phi_K real = q10_K ** ((celsius - T_kin) / 10)
+        phi_gNa real = q10_gNa ** ((celsius - T_kin) / 10)
+        phi_gKLT real = q10_gKLT ** ((celsius - T_kin) / 10)
+        phi_gKv3 real = q10_gKv3 ** ((celsius - T_kin) / 10)
+
+        alpha_n_init real = k_alpha_n * exp(eta_alpha_n * (V_m_init / mV))
+        beta_n_init real = k_beta_n * exp(eta_beta_n * (V_m_init / mV))
+        alpha_p_init real = k_alpha_p * exp(eta_alpha_p * (V_m_init / mV))
+        beta_p_init real = k_beta_p * exp(eta_beta_p * (V_m_init / mV))
+        alpha_l_init real = k_alpha_l * exp(eta_alpha_l * (V_m_init / mV))
+        beta_l_init real = k_beta_l * exp(eta_beta_l * (V_m_init / mV))
+        alpha_r_init real = k_alpha_r * exp(eta_alpha_r * (V_m_init / mV))
+        beta_r_init real = k_beta_r * exp(eta_beta_r * (V_m_init / mV))
+        alpha_m_init real = k_alpha_m * exp(eta_alpha_m * (V_m_init / mV))
+        beta_m_init real = k_beta_m * exp(eta_beta_m * (V_m_init / mV))
+        alpha_h_init real = k_alpha_h * exp(eta_alpha_h * (V_m_init / mV))
+        beta_h_init real = k_beta_h * exp(eta_beta_h * (V_m_init / mV))
+
+        t_peak_E real = tau_syn_decay_E * tau_syn_rise_E * ln(tau_syn_decay_E / tau_syn_rise_E) / (tau_syn_decay_E - tau_syn_rise_E)
+        t_peak_I real = tau_syn_decay_I * tau_syn_rise_I * ln(tau_syn_decay_I / tau_syn_rise_I) / (tau_syn_decay_I - tau_syn_rise_I)
+        g_E_const real = 1 / (exp(-t_peak_E / tau_syn_decay_E) - exp(-t_peak_E / tau_syn_rise_E))
+        g_I_const real = 1 / (exp(-t_peak_I / tau_syn_decay_I) - exp(-t_peak_I / tau_syn_rise_I))
+
+    input:
+        exc_spikes <- excitatory spike
+        inh_spikes <- inhibitory spike
+        I_stim pA <- continuous
+
+    output:
+        spike
+
+    update:
+        V_m_old = V_m
+        integrate_odes()
+        n = min(max(n, 0.0), 1.0)
+        p = min(max(p, 0.0), 1.0)
+        l = min(max(l, 0.0), 1.0)
+        r = min(max(r, 0.0), 1.0)
+        m = min(max(m, 0.0), 1.0)
+        h = min(max(h, 0.0), 1.0)
+
+    onCondition(refr_t <= 0 ms and V_m > 0 mV and V_m_old > V_m):
+        refr_t = refr_T
+        emit_spike()

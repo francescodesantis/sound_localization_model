@@ -253,3 +253,30 @@ class ToneFromAngle(Tone):
     def __init__(self, angle, *args):
         self.angle = angle
         super().__init__(*args)
+
+
+class PaddedTone:
+    """Tone with leading and trailing silence, for PSTH, latency and spontaneous-rate measurements.
+    `level` is the RMS level of the steady-state tone (set before gating and padding), so it is not
+    lowered by the ramps or the silence. Ramps are raised-cosine, `ramp_ms` at each end."""
+
+    def __init__(self, frequency: b2.Quantity, duration: b2.Quantity, level: float, ramp_ms: float,
+                 pre_silence: b2.Quantity, post_silence: b2.Quantity):
+        self.frequency = frequency
+        self.peak = level
+        tone = b2h.Sound.tone(frequency, duration)
+        tone.level = level * b2h.dB
+        tone = gate_and_append_silence(tone, ramp_ms=ramp_ms, offset_silence_duration=post_silence)
+        self.sound = b2h.Sound.sequence([b2h.Sound.silence(pre_silence, samplerate=tone.samplerate), tone])
+
+
+class PaddedClick:
+    """Single rectangular click of `click_duration` at `pre_silence`, then silence up to `total`.
+    `level` is the peak SPL (dB peSPL), as in brian2hears.click."""
+
+    def __init__(self, level: float, click_duration: b2.Quantity, pre_silence: b2.Quantity, total: b2.Quantity):
+        self.peak = level
+        c = b2h.click(click_duration, level * b2h.dB)
+        pre = b2h.Sound.silence(pre_silence, samplerate=c.samplerate)
+        post = b2h.Sound.silence(total - pre_silence - click_duration, samplerate=c.samplerate)
+        self.sound = b2h.Sound.sequence([pre, c, post])

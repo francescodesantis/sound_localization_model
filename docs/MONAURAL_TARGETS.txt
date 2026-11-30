@@ -1,0 +1,209 @@
+MONAURAL TUNING TARGETS (roadmap step 1)
+(drafted 2026-11-30 by a literature-search agent; values marked "from memory, check" or "ABSENT" are not verified.
+The checked ranges used by plot/monaural_metrics.py are in plot/monaural_targets.py.)
+
+MONAURAL TUNING TARGETS: ANF (high-SR), SBC, GBC, MNTB, LNTB, plus human click ABR
+=================================================================================
+Compiled 2026-11-30 for the NEST brainstem model (Zilany 2014 human periphery -> LIF).
+
+CONFIDENCE LABELS
+  verified (X) = number read in the primary paper (full text or abstract) or in the named secondary source X
+                 during this search
+  secondary (X) = number taken from a later paper/review X that cites the original; the original was not read
+  from memory, check = not found during this search; my recollection of the literature, check it before use
+  ABSENT = no usable literature value found
+
+GENERAL CAVEATS
+  * Almost all values come from anesthetized animals at 36-38 C: cats (barbiturate, or decerebrate in
+    Young 1988) and gerbils (ketamine/xylazine). Barbiturate and ketamine both alter spontaneous rate (SR)
+    and inhibition. The model's periphery is human, so species CF ranges and phase-locking cut-offs do not
+    transfer 1:1. In particular, the phase-locking cut-off is about one octave lower in guinea pig and
+    chinchilla than in cat (see ANF block).
+  * Absolute latencies include acoustic, middle-ear and cochlear travel-time delays that differ by setup.
+    Compare RELATIVE latencies (stage-to-stage) whenever possible.
+  * "Primary-like" (PL), "primary-like-with-notch" (PLN / Pri-N), "onset with low sustained" (OnL / On-L)
+    follow Pfeiffer 1966, Rhode & Smith 1986 and Blackburn & Sachs 1989.
+  * Vector strength (VS) = R (Goldberg & Brown 1969). "Rmax" = maximum over level at CF.
+
+---------------------------------------------------------------------------------
+1. AUDITORY NERVE FIBRE, HIGH-SR (reference stage)
+---------------------------------------------------------------------------------
+metric | value (range) | species/condition | source | confidence
+PSTH class | primary-like: sharp onset peak, then adaptation to a sustained rate | cat, gerbil | Kiang 1965; Kopp-Scheinpflug 2002 (endbulb prepotentials = ANF input: "phasic-tonic") | verified (Kopp-Scheinpflug 2002)
+onset/sustained ratio | onset peak about 2-4x the sustained rate at high level (short-term adaptation, onset 500-1000+ sp/s) | cat, gerbil | Westerman & Smith 1984 | from memory, check
+SR classes | low <=0.5, medium 0.5-18, high >18 sp/s | cat | Liberman 1978 | secondary (class boundaries as cited in later papers)
+fraction high-SR | about 60% high, 25-30% medium, 10-15% low | cat | Liberman 1978 | secondary
+high-SR SR value | typically 20-100 sp/s, up to ~120; gerbil endbulb prepotentials: SR 96 +/- 52 sp/s (range 2-245, n=42) | cat; gerbil in vivo 36-37.5 C | Liberman 1978 (cat range, from memory); Kopp-Scheinpflug 2002 (gerbil) | gerbil verified (Kopp-Scheinpflug 2002); cat range from memory, check
+driven rate | gerbil endbulb (ANF-like) input at CF, 50 dB above threshold: 270 +/- 93 sp/s mean over 100 ms (92-602); steady state (30-90 ms) at 80-90 dB SPL: 143 sp/s (n=22) | gerbil, 37 C | Kopp-Scheinpflug 2002 | verified (Kopp-Scheinpflug 2002)
+saturation (sustained) rate | high-SR about 150-300 sp/s sustained, ~250 sp/s typical | cat | Sachs & Abbas 1974; Liberman 1978; Heil & Irvine 1997 ("up to ~250 spikes/s in fibers of medium and high SR") | ~250 verified (Heil & Irvine 1997 text); range from memory, check
+rate threshold | high-SR: lowest thresholds, near 0 dB SPL at best CFs; low-SR up to 80 dB less sensitive | cat | Liberman 1978 ("sometimes 80 dB less sensitive than high-spontaneous units") | verified (Liberman 1978 abstract)
+dynamic range at CF | rate and sync each vary over 20-30 dB; high-SR rate DR ~20-30 dB (saturating type); gerbil endbulb (ANF) monotonic DR 35 +/- 10 dB (n=22) | cat; gerbil | Johnson 1980; Kopp-Scheinpflug 2002; Yates, Winter & Robertson 1990 (BM compression to 30-35 dB) | verified (Johnson 1980 abstract: "20-30 dB"; Kopp-Scheinpflug 2002: 35 +/- 10 dB)
+VS max at low CF | Rmax <= ~0.9 at CF (never >= 0.9 at CF in cat ANF); typical 0.8-0.9 for 0.3-1 kHz; example 0.69 at 200 Hz | cat, chinchilla | Joris et al. 1994a; Johnson 1980; Recio-Spinoso 2012 | verified (Joris 1994a abstract; Recio-Spinoso 2012)
+VS falloff | cat: declines above ~1-2.5 kHz, lost by ~4-5 kHz. guinea pig: declines from ~600 Hz, undetectable above 3.5 kHz ("about 1 octave lower than in the cat"). rat (AN+CN): 0.8 at 400 Hz -> 0.3 at 2 kHz | cat; guinea pig; rat | Johnson 1980; Palmer & Russell 1986; Paolini et al. 2001 | guinea pig and rat verified (abstracts); cat corner frequencies from memory, check
+VS tail (500 Hz, high-CF fibres) | R500 >= 0.9 in 20% of ANF (max 0.95), mostly low/medium-SR | cat | Joris, Smith & Yin 1994b | verified (abstract)
+first-spike latency | min latency falls with CF and SR; high-CF high-SR ~1.5-2.5 ms at high level (uncorrected for ~0.25 ms acoustic delay) | cat | Heil & Irvine 1997 | trend verified; ms values from memory, check
+first-spike jitter | SDmin = 0.091 * Lmin^1.67 (ms), i.e. ~0.2-0.4 ms for Lmin 1.5-2.5 ms; SD grows steeply as level falls | cat | Heil & Irvine 1997 (eq. 10) | verified (Heil & Irvine 1997 full text); derived SD values are my calculation
+ISI CV (sustained) | 0.68 (cat), 0.65 (chinchilla); Poisson-like with refractoriness | cat, chinchilla | Recio-Spinoso 2012 | verified
+IHC-ANF synaptic delay | 0.7-0.8 ms (cochlear afferent synaptic delay) | guinea pig | Palmer & Russell 1986 | verified (abstract)
+
+---------------------------------------------------------------------------------
+2. SPHERICAL BUSHY CELL (SBC)  [in-vivo identity usually inferred from PL PSTH + prepotential, rostral AVCN, low CF]
+---------------------------------------------------------------------------------
+metric | value (range) | species/condition | source | confidence
+PSTH class | primary-like at all levels (CF > 1 kHz); phase-locked for CF < 1 kHz | cat (labeled axons) | Smith, Joris & Yin 1993 | verified (abstract)
+PSTH shape | phasic-tonic. Onset peak narrower than input: width at 75% of peak 4.1 +/- 4 ms post vs 8.0 +/- 3.8 ms pre. Peak/total ratio larger post than pre. Inhibition reduces steady state 143 -> 62 sp/s | gerbil in vivo, 80-90 dB SPL, 37 C | Kopp-Scheinpflug 2002 | verified (full text)
+onset/sustained ratio | larger than ANF because sustained rate is cut by inhibition (steady state ~43% of input). No explicit ratio given | gerbil | Kopp-Scheinpflug 2002; Keine et al. 2016 | qualitative verified, ratio ABSENT
+SR | cat labeled SBC axons: mean 59 sp/s. gerbil postsynaptic: 60 +/- 44 sp/s (1-188), below presynaptic 96. gerbil PL units: median 32 Hz | cat; gerbil | Smith et al. 1993; Kopp-Scheinpflug 2002; Typlt et al. 2012 | verified
+driven rate | gerbil SBC at CF, 50 dB above threshold: 119 +/- 68 sp/s (16-360). Steady state at 80-90 dB SPL: 62 sp/s. PL max discharge rate: 163 Hz [IQR 126-216] | gerbil | Kopp-Scheinpflug 2002; Typlt 2012 | verified
+rate threshold | similar to ANF on average; postsynaptic response areas sharper and more variable in threshold. PL group thresholds 20-35 dB SPL (55 dB SPL for CF > 10 kHz) | gerbil | Kopp-Scheinpflug 2002; Typlt 2012 | verified
+dynamic range | PL: 30 dB (Typlt). Monotonic SBC: 46 +/- 14 dB vs 37 +/- 10 dB presynaptic (n=13). About 40% of SBCs non-monotonic (9/22) | gerbil | Typlt 2012; Kopp-Scheinpflug 2002 | verified
+VS max (low CF) | high-sync: Rmax >= 0.9, up to 0.99, entrainment. 2 of 7 labeled high-sync axons were SBC. Low-CF SBC "phase-lock better than ANF" | cat | Joris et al. 1994a; Smith et al. 1993 | verified
+VS falloff | enhancement only below ~1 kHz (cat, CF < 700 Hz in Joris 1994a); chinchilla high-sync only up to ~500-600 Hz | cat, chinchilla | Joris 1994a; Recio-Spinoso 2012 | verified
+enhancement vs ANF | ANF max ~0.8-0.9 -> SBC/GBC 0.9-0.99 at CF < 700 Hz. 75% (33/44) of low-CF TB fibres high-sync (cat); 26% (chinchilla) | cat, chinchilla | Joris 1994a; Recio-Spinoso 2012 | verified
+first-spike latency | gerbil PL: 4.5 ms [4.0-6.6] at 80 dB SPL. Half-max latency 4.5 ms (median, 3.8-5.5) at ~50 dB SPL. Bushy (PL/PLN/onset) have the same min FSL as each other and about ANF + 0.5-1 ms (choppers >= 1 ms longer than shortest ANF) | gerbil; cat | Typlt 2012; Kopp-Scheinpflug 2002; Blackburn & Sachs 1989; Young et al. 1988 | gerbil values verified; "ANF + 0.5-1 ms" from memory, check
+first-spike jitter | gerbil PL: 1.15 ms [0.6-2.1] (larger than PLN/choppers; includes low-CF units). Cat high-sync units: FSL SD < 1-2 ms, smaller than ANF | gerbil; cat | Typlt 2012; Recio-Spinoso 2012 | verified
+ISI CV | PL ~0.5-0.7 (irregular, "primary-like" regularity). Cat high-sync (SBC+GBC low CF): 0.45 vs ANF 0.68 | cat | Young 1988; Blackburn & Sachs 1989; Recio-Spinoso 2012 | 0.45 verified; PL range from memory, check
+ANF->SBC (endbulb) delay | prepotential (P) -> postsynaptic A component ~0.5 ms ("relatively constant"); A -> B (soma spike) 0-0.2 ms | cat/gerbil extracellular | Pfeiffer 1966, as cited and used in Englitz et al. 2009 | secondary (Englitz 2009)
+endbulb failures | isolated prepotentials (failures) 4-93%, mean 42% spontaneous; 54% mean under two-tone. Inhibition-related. Note: kept in model only if inhibition onto SBC is modelled | gerbil | Kopp-Scheinpflug 2002; Englitz 2009 | verified
+inputs | 1-4 endbulbs per SBC | cat | Rhode & Smith 1986 (PLN: 1-4 ANF inputs from rate arguments); anatomy cited in Ashida 2019 | verified (abstract / secondary)
+
+---------------------------------------------------------------------------------
+3. GLOBULAR BUSHY CELL (GBC)
+---------------------------------------------------------------------------------
+metric | value (range) | species/condition | source | confidence
+PSTH class | CF > 3 kHz: PL at low level, PLN or OnL at high level. CF 1-3 kHz: same, with sustained spikes phase-locked. CF < 1 kHz: phase-locked, well-timed onset spike, very high sync | cat (labeled axons) | Smith & Rhode 1987; Smith, Joris, Carney & Yin 1991 | verified (abstracts)
+notch timing/depth | notch of 0.5-2 ms right after the initial (onset) spike. Notch = near-zero firing in the refractory window after a precisely timed first spike. Model papers use ~1 ms. Depth not quantified in abstracts (typically falls to ~0) | cat (32 labeled GBC) | Rhode 2008; Ashida et al. 2019 | 0.5-2 ms verified (Rhode 2008 abstract); depth from memory, check
+onset/sustained ratio | PLN: onset bin very high (near 1 spike/trial in 0.2-0.5 ms), sustained ~150-250 sp/s. OnL: sustained < 100 sp/s (some authors 150) | cat | Ashida 2019 (citing Smith 1991, Young 1988, Rothman 1993) | secondary
+SR | majority 0-30 sp/s, minority up to 60-100. Low-CF high-sync TB fibres: mean 16 sp/s (0-176). Gerbil PLN: median 0 Hz [0-27]. Large-diameter TB fibres have lower SR than medium (SBC) fibres | cat; gerbil | Ashida 2019 (its refs 15, 62; 62 = Koka & Tollin 2014); Joris 1994a; Typlt 2012; Brownell 1975 | verified (Joris 1994a, Typlt 2012, Brownell 1975 abstracts); 0-30 secondary (Ashida 2019)
+driven/max rate | PLN max 183 Hz [140-220] at CF (gerbil). Sustained ~150-250 sp/s at 70 dB SPL (cat) | gerbil; cat | Typlt 2012; Ashida 2019 | verified / secondary
+rate threshold | similar to ANF of same CF (bushy thresholds ~ANF; PLN group thresholds 20-35 dB SPL gerbil) | gerbil, cat | Typlt 2012 | gerbil verified; "same as ANF" from memory, check
+dynamic range | PLN 30 dB (gerbil) | gerbil | Typlt 2012 | verified
+VS max (low CF) | Rmax up to 0.99, >= 0.9 in most CF < 700 Hz fibres, entrainment ~0.8-1.0 below 500 Hz. 5 of 7 labeled high-sync axons were GBC | cat | Joris 1994a; Smith 1991 | verified
+VS tail (high CF, 500 Hz tone) | R500 >= 0.95 ("enhancement") in 23/70 TB fibres, almost all PLN. Median tail VS 0.95 (CF 1-10 kHz) | cat | Joris 1994b | verified
+VS falloff | enhancement below ~1 kHz; above ~1-1.5 kHz bushy VS <= ANF (rat: AVCN VS falls below AN above 1 kHz) | cat, rat | Joris 1994a; Paolini 2001 | verified
+enhancement vs ANF | ANF Rmax ~0.8-0.9 -> GBC 0.9-0.99 (CF < 700 Hz). Gerbil PLN SAM phase-locking (VS >= 0.3) up to 1000 Hz vs PL 400 Hz | cat; gerbil | Joris 1994a; Typlt 2012 | verified
+first-spike latency | min FSL same as PL/onset and close to ANF (+~0.5-1 ms incl. endbulb). Gerbil: PLN FSL not significantly different from PL (4.5 ms) | cat; gerbil | Blackburn & Sachs 1989; Typlt 2012 | qualitative verified; ms offset from memory, check
+first-spike jitter | PLN/OnL: very small, better than ANF (onset spike "well timed"). Typically ~0.1-0.3 ms at high level for high-CF PLN | cat | Rhode & Smith 1986; Smith 1991; Ashida 2019 (no number) | qualitative verified; numeric from memory, check
+ISI CV | CV' 0.65-0.95 for high-CF tones (irregular, as in Rothman 1993) | cat | Rothman, Young & Manis 1993 via Ashida 2019 | secondary
+ANF->GBC delay | as SBC, ~0.5 ms prepotential-to-spike (modified endbulbs; GBC prepotentials often less clear) | cat/gerbil | Pfeiffer 1966 via Englitz 2009 | secondary
+convergence | ~20 (9-36) modified endbulbs; ~3-4 coincident inputs needed (model) | cat | cat anatomy (Ashida 2019 ref 10, likely Spirou et al. 2005) | secondary
+NOTE | GBC-like (PLN) responses are also the source of the MNTB-to-LSO inhibition timing; the onset spike precision matters most for ILD/LSO | — | — | —
+
+---------------------------------------------------------------------------------
+4. MNTB PRINCIPAL CELL (driven by contralateral GBC via calyx of Held)
+---------------------------------------------------------------------------------
+metric | value (range) | species/condition | source | confidence
+PSTH class | CF > 1 kHz: usually PLN with well-timed onset (copy of GBC). Low CF: phase-locked. Gerbil/rat: phasic-tonic. Post-stimulus suppression of SR after offset | cat; gerbil; rat | Smith, Joris & Yin 1998; Kopp-Scheinpflug 2003; Sommer 1993 | verified (abstracts)
+onset/sustained | onset duration and tonic level both lower postsynaptically than in calyx input (gerbil). Calyx -> MNTB transfer is not exactly 1:1 under inhibition | gerbil | Kopp-Scheinpflug 2003 | verified (abstract), no ratio
+SR | cat: low for low-CF, higher for high-CF. gerbil: mostly < 40 Hz, 35% > 30 Hz; ~29 +/- 4 sp/s in units with SR > 5 Hz (source not confirmed); can reach ~190 Hz | cat; gerbil | Smith 1998; Englitz 2009; review snippet | cat/gerbil <40 verified (Englitz 2009); 29 +/- 4 unconfirmed, check
+driven rate | gerbil: average 80 +/- 37 Hz over tone protocols; 132 +/- 38 Hz to prolonged noise (n=22); bursts up to 500 Hz over 100 ms; instantaneous > 300 sp/s often cited | gerbil | Englitz 2009; Kopp-Scheinpflug 2008 (review) | 80/132/500 verified (Englitz 2009 full text); >300 secondary
+rate threshold | close to GBC/ANF of same CF; tuning sharper post- than presynaptically | gerbil | Kopp-Scheinpflug 2003 | sharper tuning verified; threshold equality from memory, check
+dynamic range | single MNTB units narrower than LSO inhibitory range; convergence widens it. Rate-level differs from calyx input in half of units | cat; gerbil | Tsuchitani 1997; Kopp-Scheinpflug 2003 | qualitative verified, no dB value (ABSENT)
+VS | cat low-CF MNTB: enhanced vs ANF (one cell). Gerbil: postsynaptic VS > calyx input up to 1 kHz. Rat: PL(N) MNTB VS distribution similar to PL(N) AVCN, improved < 800 Hz, degraded > 1.5 kHz | cat; gerbil; rat | Smith 1998; Kopp-Scheinpflug 2003; Paolini 2001 | verified (abstracts)
+MNTB vs GBC | "reasonably accurate reproduction of the bushy cell spike response". VS roughly equal to GBC (or slightly higher at low f in gerbil) | cat; gerbil | Smith 1998; Kopp-Scheinpflug 2003 | verified
+first-spike latency | slightly later than GBC of same CF ("as expected given the synapse"). Rat contralateral onset latency 3.5 ms. Gerbil SAM-following latencies 2.5-5 ms | cat; rat; gerbil | Smith 1998; Sommer 1993; Tolnai 2008 | verified (abstracts)
+first-spike jitter | MNTB first spikes less precise than LSO first spikes (LSO needs convergence of several MNTB inputs). No number in abstract | cat | Tsuchitani 1997 | qualitative verified; numeric ABSENT
+ISI CV | not found; expect PLN-like irregular, ~0.5-0.8 | — | — | ABSENT (from memory, check)
+calyx synaptic delay | prepotential (C1) -> postsynaptic spike ~0.5 ms (gerbil), one unusual unit 0.5-2 ms. Increases with rate: up to +100 us (cat), +10-40% with tau ~15-25 ms, ~5-30 us per transmitted AP (gerbil). The 0.4-0.5 ms value is consistent, but I could NOT confirm a number from Kopp-Scheinpflug 2003 itself | gerbil; cat | Englitz 2009; Mc Laughlin 2008; Tolnai 2009 | verified (Englitz 2009 full text; Mc Laughlin and Tolnai abstracts)
+transmission security | failures < 5% of MNTB recordings (3/66) vs 56% at AVCN endbulbs; cat: "completely secure in terms of rate" | gerbil; cat | Englitz 2009; Mc Laughlin 2008 | verified
+inhibition onto MNTB | acoustically evoked (two-tone) inhibition reduces post- more than presynaptic activity | gerbil | Kopp-Scheinpflug 2003 | verified (abstract)
+
+---------------------------------------------------------------------------------
+5. LNTB (driven by ipsilateral GBC collaterals)  -- WEAKLY CONSTRAINED
+---------------------------------------------------------------------------------
+Only one modern in-vivo study with identified cells (Franken, Smith & Joris 2016; gerbil, n ~ 10-11
+labeled cells) and old cat extracellular work (Guinan et al. 1972; Tsuchitani 1977) with no usable
+numbers in the sources read. The LNTB is heterogeneous: pvLNTB is the likely GBC-driven, monaural
+ipsilateral glycinergic population, while main LNTB (mLNTB) cells are often binaural.
+metric | value (range) | species/condition | source | confidence
+PSTH class | pvLNTB: PLN to ipsilateral CF tones (3 cells); 1 binaural PL cell with high SR. mLNTB: chopper/regular sustained or onset with secondary peak. Cat LNTB-area units: PL, PLN, chopper, onset, phase-locked; mostly monaural ipsilateral | gerbil (37 C, ketamine); cat | Franken 2016; Guinan 1972; Tsuchitani 1977 (as summarised by Franken 2016) | verified (Franken 2016 full text)
+notch | pvLNTB: first spike ~5-7 ms after onset at high level (70-90 dB SPL), notch ~2.5 ms (vs < 2 ms in GBC) | gerbil | Franken 2016 | verified
+SR | not reported (one pvLNTB cell "high SR") | gerbil | Franken 2016 | ABSENT
+driven rate, threshold, DR | not reported | — | — | ABSENT
+VS | pvLNTB: VS 0.91 at 300 Hz (50 dB SPL, CF 1060 Hz); 0.78 at 400 Hz (CF 1650 Hz). mLNTB: 0.94 ipsi / 0.96 contra at 210 Hz (90 dB SPL); some enhanced phase-locking in tuning-curve tail | gerbil | Franken 2016 | verified (examples only, n tiny)
+latency vs GBC | first spike 5-7 ms at high level in pvLNTB (absolute; ~1 synapse after GBC); no paired GBC comparison | gerbil | Franken 2016 | verified (absolute only)
+jitter | not reported | — | — | ABSENT
+ISI CV | pvLNTB PLN: generally > 0.5. mLNTB: < 0.5 (regular/chopper) | gerbil | Franken 2016 | verified
+membrane | Vrest -54.6 +/- 1.95 mV (N=10, junction-corrected); repetitive firing to current steps (unlike MNTB/bushy); Ih sag in some; double-undershoot AHP in pvLNTB | gerbil in vivo whole-cell | Franken 2016; Roberts et al. 2014 (slice) | verified (Franken 2016)
+GBC->LNTB synapse delay | not measured in vivo; terminals are bouton-like, not calyceal; assume >= calyx delay | cat anatomy | Smith 1991; Spirou 1990 | ABSENT (from memory, check)
+MODELLING ADVICE | Treat the LNTB as a PLN-like relay of ipsilateral GBC output with ~2.5 ms notch, CV > 0.5 and VS close to the GBC. All rate/threshold targets are unconstrained. Report this population as "not validated" | — | — | —
+
+---------------------------------------------------------------------------------
+6. HUMAN CLICK ABR (high level) AND GENERATORS
+---------------------------------------------------------------------------------
+metric | value (mean +/- SD, ms) | condition | source | confidence
+wave I | 1.46 +/- 0.16 | 80 dB nHL, 0.1 ms rarefaction click, ER-3A inserts, 19.3/s, Fz-ipsi mastoid, n=244 ears, ages 3-79 | Sanfins et al. 2026 (Diagnostics 16:971) | verified
+wave III | 3.70 +/- 0.22 (R), 3.71 +/- 0.21 (L) | same | Sanfins 2026 | verified
+wave V | 5.59 +/- 0.29 (R), 5.62 +/- 0.31 (L); men 5.65-5.71, women 5.52-5.55 | same | Sanfins 2026 | verified
+I-III | 2.20 +/- 0.19 (R), 2.25 +/- 0.26 (L) | same | Sanfins 2026 | verified
+III-V | 1.90 +/- 0.17 (R), 1.95 +/- 0.32 (L) | same | Sanfins 2026 | verified
+I-V | 4.13 +/- 0.26 (R), 4.13 +/- 0.39 (L) | same | Sanfins 2026 | verified
+I-III / III-V / I-V (alt.) | 2.13 +/- 0.14 / 1.85 +/- 0.18 / 3.98 +/- 0.21 | 85 dB nHL click, n=60 normal adults (Brazil, click vs CE-chirp) | Int Arch Otorhinolaryngol 2023;27:e278 (paper not opened; numbers from search snippet) | secondary, check
+classic textbook values | I ~1.5-1.7, III ~3.6-3.9, V ~5.5-5.9, I-III ~2.0-2.2, III-V ~1.8-2.0, I-V ~3.9-4.1 (SD ~0.15-0.25); upper limits I-V ~4.4-4.5 | 70-90 dB nHL; insert earphones add ~0.9 ms to absolute latencies vs headphones unless corrected | Hood 1998; Picton 2010 | from memory, check
+level dependence | absolute latencies fall ~0.2 ms from 70 to 90 dB nHL; interpeak intervals stable | adults | search snippet (study at 70-90 dB nHL) | secondary
+sex | women: shorter III, V and all interpeak intervals | adults | Sanfins 2026 | verified
+generators (cat) | earliest peaks: spiral ganglion/AN. P2: mainly CN globular cells. P3: partly CN spherical cells, partly cells driven by globular cells (MNTB etc.). P4: mainly MSO principal cells (driven by SBC). P5: driven by MSO. BAEP mostly from CF > 2 kHz | cat, lesion + model | Melcher & Kiang 1996 | verified (abstract)
+human mapping | Melcher & Kiang propose the human BAEP is generated mostly by the spherical-cell pathway, because the globular pathway is small in humans. Cat P2 ~ human III (labels differ between species) | — | Melcher & Kiang 1996; lesion-study snippet | verified (abstract) / secondary
+generators (human) | I: distal AN (CAP). II: proximal (intracranial) AN, which is longer in humans than in cat. III: CN (ipsilateral) +/- contralateral SOC/trapezoid body. IV: SOC/LL. V: termination of lateral lemniscus at IC (subcollicular, mostly contralateral) | intracranial recordings in neurosurgical patients | Moller & Jannetta 1983; Moller 1994/2007 | I, III, V verified in secondary reviews; II-as-proximal-AN from memory, check
+MODEL IMPLICATION | Waves I-III (I-III IPL ~2.1-2.2 ms) span AN propagation + CN (SBC/GBC) + one synapse at most. A modelled I-III interval therefore constrains the ANF->bushy delay + bushy integration time + axonal conduction to the SOC. MSO/LSO (SBC pathway) mostly contribute to IV/V | — | — | interpretation
+
+---------------------------------------------------------------------------------
+7. QUICK TARGET SUMMARY (what to tune toward; ranges are starting points)
+---------------------------------------------------------------------------------
+ stage | SR (sp/s)     | sustained rate at CF, high level | VS max (<=700 Hz) | FSL re previous stage | FSL SD     | CV
+ ANF-H | 20-100 (60-90 typical; gerbil 96) | ~150-250 | 0.8-0.9 (<0.9) | (cochlear)               | ~0.2-0.4 ms | ~0.65-0.7
+ SBC   | ~30-60        | ~60-160 (gerbil)      | 0.9-0.99         | +~0.5-1 ms (endbulb 0.5) | < ANF       | ~0.45-0.7
+ GBC   | 0-30          | PLN 150-250, OnL <100 | 0.9-0.99; tail 0.95 | +~0.5-1 ms            | < ANF, ~0.1-0.3 ms | 0.65-0.95 (hi CF)
+ MNTB  | <40 (low CF low) | 80-130 avg, bursts 300-500 | ~= GBC (>= at <1 kHz) | GBC + ~0.5 ms (+<=0.1 ms rate-dep.) | > LSO | ABSENT
+ LNTB  | ABSENT        | ABSENT                | ~0.8-0.9 (few cells) | FSL 5-7 ms absolute   | ABSENT     | >0.5 (pvLNTB)
+ Several cells mix verified and from-memory values: see the per-population blocks for confidence.
+
+---------------------------------------------------------------------------------
+REFERENCES
+---------------------------------------------------------------------------------
+Ashida G, Heinermann HT, Kretzberg J (2019) Neuronal population model of globular bushy cells covering unit-to-unit variability. PLoS Comput Biol 15:e1007563.
+Blackburn CC, Sachs MB (1989) Classification of unit types in the anteroventral cochlear nucleus: PST histograms and regularity analysis. J Neurophysiol 62:1303-1329.
+Brownell WE (1975) Organization of the cat trapezoid body and the discharge characteristics of its fibers. Brain Res 94:413-433.
+Englitz B, Tolnai S, Typlt M, Jost J, Rübsamen R (2009) Reliability of synaptic transmission at the synapses of Held in vivo under acoustic stimulation. PLoS One 4:e7014.
+Franken TP, Smith PH, Joris PX (2016) In vivo whole-cell recordings combined with electron microscopy reveal unexpected morphological and physiological properties in the lateral nucleus of the trapezoid body in the auditory brainstem. Front Neural Circuits 10:69.
+Guinan JJ Jr, Guinan SS, Norris BE (1972) Single auditory units in the superior olivary complex I/II. Int J Neurosci 4:101-120, 147-166. (not read)
+Heil P, Irvine DRF (1997) First-spike timing of auditory-nerve fibers and comparison with auditory cortex. J Neurophysiol 78:2438-2454.
+Hood LJ (1998) Clinical Applications of the Auditory Brainstem Response. Singular. (not read)
+Johnson DH (1980) The relationship between spike rate and synchrony in responses of auditory-nerve fibers to single tones. J Acoust Soc Am 68:1115-1122.
+Joris PX, Carney LH, Smith PH, Yin TCT (1994a) Enhancement of neural synchronization in the anteroventral cochlear nucleus. I. Responses to tones at the characteristic frequency. J Neurophysiol 71:1022-1036.
+Joris PX, Smith PH, Yin TCT (1994b) Enhancement of neural synchronization in the anteroventral cochlear nucleus. II. Responses in the tuning curve tail. J Neurophysiol 71:1037-1051.
+Joris PX, Smith PH (2008) The volley theory and the spherical cell puzzle. Neuroscience 154:65-76.
+Keine C, Rübsamen R, Englitz B (2016) Inhibition in the auditory brainstem enhances signal representation and regulates gain in complex acoustic environments. eLife 5:e19295.
+Kopp-Scheinpflug C, Dehmel S, Dörrscheidt GJ, Rübsamen R (2002) Interaction of excitation and inhibition in anteroventral cochlear nucleus neurons that receive large endbulb synaptic endings. J Neurosci 22:11004-11018.
+Kopp-Scheinpflug C, Lippe WR, Dörrscheidt GJ, Rübsamen R (2003) The medial nucleus of the trapezoid body in the gerbil is more than a relay: comparison of pre- and postsynaptic activity. JARO 4:1-23.
+Kopp-Scheinpflug C, Tolnai S, Malmierca MS, Rübsamen R (2008) The medial nucleus of the trapezoid body: comparative physiology. Neuroscience 154:160-170.
+Liberman MC (1978) Auditory-nerve response from cats raised in a low-noise chamber. J Acoust Soc Am 63:442-455.
+Louage DHG, van der Heijden M, Joris PX (2005) Enhanced temporal response properties of anteroventral cochlear nucleus neurons to broadband noise. J Neurosci 25:1560-1570.
+Mc Laughlin M, van der Heijden M, Joris PX (2008) How secure is in vivo synaptic transmission at the calyx of Held? J Neurosci 28:10206-10219.
+Melcher JR, Kiang NYS (1996) Generators of the brainstem auditory evoked potential in cat. III: Identified cell populations. Hear Res 93:52-71.
+Møller AR, Jannetta PJ (1983) Interpretation of brainstem auditory evoked potentials: results from intracranial recordings in humans. Scand Audiol 12:125-133. (not read)
+Paolini AG, FitzGerald JV, Burkitt AN, Clark GM (2001) Temporal processing from the auditory nerve to the medial nucleus of the trapezoid body in the rat. Hear Res 159:101-116.
+Palmer AR, Russell IJ (1986) Phase-locking in the cochlear nerve of the guinea-pig and its relation to the receptor potential of inner hair-cells. Hear Res 24:1-15.
+Pfeiffer RR (1966) Anteroventral cochlear nucleus: wave forms of extracellularly recorded spike potentials. Science 154:667-668.
+Picton TW (2010) Human Auditory Evoked Potentials. Plural. (not read)
+Recio-Spinoso A (2012) Enhancement and distortion in the temporal representation of sounds in the ventral cochlear nucleus of chinchillas and cats. PLoS One 7:e44286.
+Rhode WS (2008) Response patterns to sound associated with labeled globular/bushy cells in cat. Neuroscience 154:87-98.
+Rhode WS, Smith PH (1986) Encoding timing and intensity in the ventral cochlear nucleus of the cat. J Neurophysiol 56:261-286.
+Rothman JS, Young ED, Manis PB (1993) Convergence of auditory nerve fibers onto bushy cells in the ventral cochlear nucleus: implications of a computational model. J Neurophysiol 70:2562-2583.
+Rothman JS, Manis PB (2003) The roles potassium currents play in regulating the electrical activity of ventral cochlear nucleus neurons. J Neurophysiol 89:3097-3113. (context; in vitro)
+Sachs MB, Abbas PJ (1974) Rate versus level functions for auditory-nerve fibers in cats: tone-burst stimuli. J Acoust Soc Am 56:1835-1847.
+Sanfins MD, Santillo MEA, Martins MFP, Silva DLS, Gos E, Skarzynski PH, Hall JW III (2026) The influence of sex, ear, and age on auditory brainstem responses recorded with the NeuroAudio system. Diagnostics 16:971.
+Smith PH, Rhode WS (1987) Characterization of HRP-labeled globular bushy cells in the cat anteroventral cochlear nucleus. J Comp Neurol 266:360-375.
+Smith PH, Joris PX, Carney LH, Yin TCT (1991) Projections of physiologically characterized globular bushy cell axons from the cochlear nucleus of the cat. J Comp Neurol 304:387-407.
+Smith PH, Joris PX, Yin TCT (1993) Projections of physiologically characterized spherical bushy cell axons from the cochlear nucleus of the cat: evidence for delay lines to the medial superior olive. J Comp Neurol 331:245-260.
+Smith PH, Joris PX, Yin TCT (1998) Anatomy and physiology of principal cells of the medial nucleus of the trapezoid body (MNTB) of the cat. J Neurophysiol 79:3127-3142.
+Sommer I, Lingenhöhl K, Friauf E (1993) Principal cells of the rat medial nucleus of the trapezoid body: an intracellular in vivo study of their physiology and morphology. Exp Brain Res 95:223-239.
+Spirou GA, Brownell WE, Zidanic M (1990) Recordings from cat trapezoid body and HRP labeling of globular bushy cell axons. J Neurophysiol 63:1169-1190.
+Tolnai S, Englitz B, Kopp-Scheinpflug C, Dehmel S, Jost J, Rübsamen R (2008) Dynamic coupling of excitatory and inhibitory responses in the medial nucleus of the trapezoid body. Eur J Neurosci 27:3191-3204.
+Tolnai S, Englitz B, Scholbach J, Jost J, Rübsamen R (2009) Spike transmission delay at the calyx of Held in vivo: rate dependence, phenomenological modeling, and relevance for sound localization. J Neurophysiol 102:1206-1217.
+Tsuchitani C (1977) Functional organization of lateral cell groups of cat superior olivary complex. J Neurophysiol 40:296-318. (not read)
+Tsuchitani C (1997) Input from the medial nucleus of trapezoid body to an interaural level detector. Hear Res 105:211-224. (note: about MNTB->LSO, not LNTB)
+Typlt M, Englitz B, Sonntag M, Dehmel S, Kopp-Scheinpflug C, Rübsamen R (2012) Multidimensional characterization and differentiation of neurons in the anteroventral cochlear nucleus. PLoS One 7:e29965.
+Westerman LA, Smith RL (1984) Rapid and short-term adaptation in auditory nerve responses. Hear Res 15:249-260. (not read)
+Yates GK, Winter IM, Robertson D (1990) Basilar membrane nonlinearity determines auditory nerve rate-intensity functions and cochlear dynamic range. Hear Res 45:203-219.
+Young ED, Robert JM, Shofner WP (1988) Regularity and latency of units in ventral cochlear nucleus: implications for unit classification and generation of response properties. J Neurophysiol 60:1-29.
