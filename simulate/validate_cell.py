@@ -1,7 +1,8 @@
 """
 Single-cell validation of a NEST neuron model for one brainstem population, side by side with the
 LIF (iaf_cond_beta) the network currently uses for that population. Step 1 of the point-HH network:
-each HH cell must match its source paper (and the physiology) before it goes into the network.
+each HH cell must match its source paper (and the physiology) before it goes into the network
+(models/hh_point/BrainstemModel.py, run through main_spike_cache.py with the *_hh protocols).
 
 Protocols (current is injected through I_e, so any NEST model works):
   rest       resting potential after 300 ms without input
@@ -34,6 +35,7 @@ from models.lif.params import Parameters
 from models.shared_params import SharedParameters
 from models.hh_point.build_module import load_module
 from models.hh_point.hh_populations import PRESETS, SYN_WEIGHTS as HH_SYN_WEIGHTS
+from models.hh_point.params import syn_params
 
 DT = 0.01  # ms, as the network (CONFIG.NEST_KERNEL_PARAMS)
 STEP_MIN, STEP_MAX, STEP_D = -100, 800, 25  # pA
@@ -64,21 +66,7 @@ def lif_params(P, pop):
     return {k: v for k, v in d.items() if v is not None}
 
 
-def hh_syn_params(P, pop):
-    """Synaptic parameters of a NESTML HH model (iaf_cond_beta-like names), from the shared
-    synaptic kinetics (models/shared_params.py).
-    Equal rise and decay times (the alpha-function limit, handled by iaf_cond_beta) divide by zero
-    in the NESTML beta normalisation: the rise time is then shortened by 0.1 %, numerically the
-    same alpha function."""
-    d = {"E_ex": _g(P.EXC_REV, pop), "E_in": _g(P.INH_REV, pop),
-         "tau_syn_rise_E": _g(P.TAUS_EX_RISE, pop), "tau_syn_decay_E": _g(P.TAUS_EX_DECAY, pop),
-         "tau_syn_rise_I": _g(P.TAUS_IN_RISE, pop), "tau_syn_decay_I": _g(P.TAUS_IN_DECAY, pop)}
-    d = {k: v for k, v in d.items() if v is not None}
-    for x in ("E", "I"):
-        r, dcy = d.get(f"tau_syn_rise_{x}"), d.get(f"tau_syn_decay_{x}")
-        if r is not None and dcy is not None and abs(r - dcy) < 1e-9:
-            d[f"tau_syn_rise_{x}"] = r * 0.999
-    return d
+hh_syn_params = syn_params  # models/hh_point/params.py, shared with the network
 
 
 def make_cell(nest, model, params):

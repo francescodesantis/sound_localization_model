@@ -5,8 +5,8 @@ synaptic delays) and synaptic kinetics (reversal potentials, rise/decay times).
     LIF point network      models/lif/params.py: Parameters embeds these groups (same classes,
                            p.POP_CONV, p.SYN_DELAYS, ...), plus its own weights and membrane
                            constants
-    point-HH network       models/hh_point/: reads SharedParameters directly; own cells and
-                           weights (hh_populations.py)
+    point-HH network       models/hh_point/params.py: Parameters embeds these groups as the LIF
+                           one does; own cells and weights (hh_populations.py)
     multicompartment HH    reconstruction/recon_core/config/brainstem.py: reads the LIF
                            Parameters, i.e. these groups plus the LIF weights and E_L
 

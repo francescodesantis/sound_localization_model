@@ -19,10 +19,15 @@ Usage (run from simulate/):
 
 `prefetch` runs the cochlea only (no NEST import: on Linux the cochlea must run before
 `import nest`). `run` only reads the ANF cache. Set SPIKE_CACHE_DIR to move the output.
+
+Networks: a protocol's "network" key (spike_cache_config.py) picks the brainstem network, "lif"
+(default) or "hh_point"; each has its own Parameters class, model and source files in NETWORKS.
+The cochlea settings are the same for both, so they share the ANF cache.
 """
 import argparse
 import dataclasses
 import hashlib
+import importlib
 import json
 import os
 from datetime import timedelta
@@ -36,18 +41,30 @@ from utils.log_utils import logger
 from utils.path_utils import Paths
 from utils.custom_sounds import PaddedClick, PaddedTone
 from utils.anf_utils import ZI_COC_KEY, load_anf_response
-from models.lif.params import Parameters as params
+from models.lif.params import Parameters as LIFParameters
+from models.hh_point.params import Parameters as HHParameters
 from main_ild50_sweep import _get, _set, config_name, effective_overrides
 import spike_cache_config as C
 
 HERE = Path(__file__).resolve().parent
-# Source files whose changes change the spikes for identical parameters
-MODEL_SOURCES = [
-    HERE / "models/lif/BrainstemModel.py",
+# Source files whose changes change the spikes for identical parameters, common to all networks
+COMMON_SOURCES = [
+    HERE / "models/lif/BrainstemModel.py",  # wiring and recording (the point-HH model subclasses it)
     HERE / "utils/manual_fixes_to_nest/connect.py",
     HERE / "utils/anf_utils.py",
     HERE / "cochleas/ZilanyCochlea.py",
 ]
+# network -> (Parameters class, module of BrainstemModel, extra source files)
+NETWORKS = {
+    "lif": (LIFParameters, "models.lif.BrainstemModel", []),
+    "hh_point": (HHParameters, "models.hh_point.BrainstemModel",
+                 [HERE / "models/hh_point/BrainstemModel.py", HERE / "models/hh_point/params.py"]
+                 + sorted((HERE / "models/hh_point").glob("*.nestml"))),
+}
+
+
+def network_of(protocol):
+    return C.PROTOCOLS[protocol].get("network", "lif")
 
 # =============================================================================
 # Stimuli
@@ -87,8 +104,8 @@ def make_sound(spec):
 # =============================================================================
 
 
-def make_params(eff, seed, mode, threads=C.THREADS):
-    p = params(config_name(eff))
+def make_params(eff, seed, mode, network="lif", threads=C.THREADS):
+    p = NETWORKS[network][0](config_name(eff))
     rng = 42 + seed  # same seed convention as main_ild50_sweep: ANF caches are shared
     # the cochlea dict must be identical between prefetch and run (joblib cache key)
     p.cochlea[ZI_COC_KEY]["rng_seed"] = rng
@@ -111,12 +128,13 @@ def params_dict(p):
     return json.loads(json.dumps(d, sort_keys=True, default=str))
 
 
-def params_hash(eff, threads=C.THREADS):
+def params_hash(eff, network="lif", threads=C.THREADS):
     """Hash of everything but the seed and the per-stimulus cochlea mode."""
-    d = params_dict(make_params(eff, 0, None, threads))
+    d = params_dict(make_params(eff, 0, None, network, threads))
     d["cochlea"][ZI_COC_KEY]["rng_seed"] = None
     d["CONFIG"]["NEST_KERNEL_PARAMS"]["rng_seed"] = None
-    src = {f.name: hashlib.sha1(f.read_bytes()).hexdigest() for f in MODEL_SOURCES}
+    sources = COMMON_SOURCES + NETWORKS[network][2]
+    src = {str(f.relative_to(HERE)): hashlib.sha1(f.read_bytes()).hexdigest() for f in sources}
     return _short_hash({"params": d, "src": src}), d
 
 
@@ -133,7 +151,7 @@ def protocol_root(protocol):
 def build_configs(protocol):
     configs = {}
     for cfg in C.PROTOCOLS[protocol]["configs"]:
-        eff = effective_overrides(cfg)
+        eff = effective_overrides(cfg, NETWORKS[network_of(protocol)][0])
         configs.setdefault(config_name(eff), eff)
     return configs
 
@@ -142,7 +160,7 @@ def config_dirs(protocol):
     """config name -> (directory, overrides, params dict)."""
     out = {}
     for name, eff in build_configs(protocol).items():
-        h, d = params_hash(eff)
+        h, d = params_hash(eff, network_of(protocol))
         out[name] = (protocol_root(protocol) / f"{name}__{h}", eff, d)
     return out
 
@@ -173,7 +191,8 @@ def write_config_meta(protocol):
         cdir.mkdir(parents=True, exist_ok=True)
         meta = cdir / "params.json"
         if not meta.exists():
-            meta.write_text(json.dumps({"config": name, "overrides": eff, "threads": C.THREADS, "params": d},
+            meta.write_text(json.dumps({"config": name, "network": network_of(protocol), "overrides": eff,
+                                        "threads": C.THREADS, "params": d},
                                        indent=1, sort_keys=True))
 
 
@@ -190,7 +209,7 @@ def cmd_list(args):
         n_miss = sum(t[0] == name for t in missing)
         print(f"{cdir.name}  missing={n_miss}")
     print(f"\noutput: {protocol_root(args.protocol).resolve()}")
-    print(f"stimuli={len(C.PROTOCOLS[args.protocol]['stimuli'])} seeds={C.PROTOCOLS[args.protocol]['n_seeds']} "
+    print(f"network={network_of(args.protocol)} stimuli={len(C.PROTOCOLS[args.protocol]['stimuli'])} seeds={C.PROTOCOLS[args.protocol]['n_seeds']} "
           f"tasks={len(tasks)} missing={len(missing)} threads={C.THREADS}")
     # last lines are parsed by scripts/spike_cache/submit.sh
     print(f"N_PREFETCH_CHUNKS={-(-len(pf) // args.prefetch_chunk_size)}")
@@ -210,8 +229,8 @@ def cmd_prefetch(args):
     logger.info("=== prefetch complete ===")
 
 
-def run_task(Model, nest, name, eff, spec, seed, path, save):
-    p = make_params(eff, seed, spec["mode"])
+def run_task(Model, nest, network, name, eff, spec, seed, path, save):
+    p = make_params(eff, seed, spec["mode"], network)
     nest.ResetKernel()
     nest.SetKernelStatus(p.CONFIG.NEST_KERNEL_PARAMS)
     anf = load_anf_response(make_sound(spec), spec["cue"], ZI_COC_KEY, p.cochlea)
@@ -238,6 +257,7 @@ def run_task(Model, nest, name, eff, spec, seed, path, save):
     np.savez_compressed(
         tmp,
         stim=json.dumps(spec, sort_keys=True),
+        network=network,
         config=name,
         overrides=json.dumps(eff),
         seed=seed,
@@ -266,14 +286,15 @@ def cmd_run(args):
     prefetch([(spec, seed) for _, _, spec, seed, _ in todo])
 
     import nest
-    from models.lif.BrainstemModel import BrainstemModel
+    network = network_of(args.protocol)
+    BrainstemModel = importlib.import_module(NETWORKS[network][1]).BrainstemModel
 
     nest.set_verbosity("M_ERROR")
     save = C.PROTOCOLS[args.protocol]["save"]
     for name, eff, spec, seed, path in todo:
         start = timer()
         logger.info(f">>>>> {name} | {stim_name(spec)} | seed {seed}")
-        run_task(BrainstemModel, nest, name, eff, spec, seed, path, save)
+        run_task(BrainstemModel, nest, network, name, eff, spec, seed, path, save)
         logger.info(f"done in {timedelta(seconds=timer() - start)}")
 
 
