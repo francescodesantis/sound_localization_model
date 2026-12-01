@@ -87,10 +87,13 @@ class Parameters:
 
     @dataclass
     class SYN_WEIGHTS:
-        ANFs2SBCs: float = 12.0#16.0      
+        ANFs2SBCs: float = 12.0  # known LIF limitation (smoke test 2026-12-01): one ANF EPSP ~9 mV vs 21 mV to threshold,
+        # so the SBC needs ~3 coincident inputs: spont ~0 sp/s (target 30-70). No weight meets spont, driven rate and VS
+        # together (20-25 nS: spont 14-24, sust ~170 at 500 Hz/60 dB, no VS gain; 28 nS: spont 32, sust 248). Kept at 12
+        # (LSO/MSO tuned on it); the SBC targets are a criterion for choosing LIF vs HH point (KLT) network.
         ANFs2GBCs: float = 5.0#3#7.0 #high
         #      
-        GBCs2LNTBCs: float = 5.0
+        GBCs2LNTBCs: float = 80.0  # tuned: single GBC input must relay 1:1 (POP_CONV = 1), EPSP ~23 mV vs 19 mV threshold; 60-70 nS is the transmission edge. Roberts 2014 evoked EPSPs are only 6 mV (~20 nS here), i.e. 1 input is weaker in slice (was 5.0)
         GBCs2MNTBCs: float = 30.0 #high
         #
         SBCs2LSO: float = 5.0 #0.5 #tuned for a single spike   
@@ -112,7 +115,7 @@ class Parameters:
     class MEMB_CAPS:
         SBC: float = 26.0 
         GBC: float = 13.0
-        LNTBC: float = 12.0   
+        LNTBC: float = 71.5  # = tau_m x g_L = 4.04 ms x 17.7 nS (Roberts et al. 2014, gerbil LNTB slice P18-22, 35 degC) (was 12.0)
         MNTBC: float = 18.9
         LSO: float = 12.0
         MSO: float = 70.0
@@ -125,7 +128,7 @@ class Parameters:
     class G_LEAK:
         SBC: float = 43.3   # tau = 0.6 ms    or. 20.0   # tau = 1.3 ms
         GBC: float = 86.6   # tau = 0.15 ms
-        LNTBC: float = 3 # tau = 4 ms  
+        LNTBC: float = 17.7  # tau = 4.04 ms; 1/Rin_ss = 1/56.5 MOhm (Roberts et al. 2014, gerbil LNTB slice P18-22, 35 degC) (was 3)
         MNTBC: float = 9 # tau = 4 ms 
         LSO: float = 18.75 # tau = 0.64 ms (#24 # tau = 0.5 ms)
         MSO: float = 70 # tau = 1 ms   
@@ -138,7 +141,7 @@ class Parameters:
     class E_L:
         SBC: float = -66.0 
         GBC: float = -61.0
-        LNTBC: float = -60.0   
+        LNTBC: float = -60.0  # Vrest -60.0 +- 5.2 mV (Roberts et al. 2014, gerbil LNTB slice P18-22, 35 degC); in vivo -54.6 mV (Franken 2016, gerbil)
         MNTBC: float = -70.0
         LSO: float = -63.0
         MSO: float = -51.0
@@ -151,7 +154,7 @@ class Parameters:
     class V_RESET:
         SBC: float = -68.0   
         GBC: float = -63.0   
-        LNTBC: float = -62.0
+        LNTBC: float = -62.0  # = V_TH - 21 mV: AHP trough ~21 mV below threshold (Roberts 2014 Fig. 2G, median)
         MNTBC: float = -72.0
         LSO: float = -65.0
         MSO: float = -53.0
@@ -164,7 +167,7 @@ class Parameters:
     class V_TH:
         SBC: float = -45.0     
         GBC: float = -45.0     
-        LNTBC: float = -45.0     
+        LNTBC: float = -41.0  # = E_L + 19 mV: threshold ~19 mV above baseline (Roberts 2014 Fig. 2C, median) (was -45.0)
         MNTBC: float = -45.0     
         MSO: float = -45.0     
         LSO: float = -45.0 
@@ -177,7 +180,7 @@ class Parameters:
     class T_REF:
         SBC: float = 0.6       
         GBC: float = 0.6       
-        LNTBC: float = 0.6     
+        LNTBC: float = 0.6  # assumed; < 1 ms, LNTB follows 1 kHz pulse trains (Roberts 2014 Fig. 3I)
         MNTBC: float = 0.6     
         MSO: float = 0.6        
         LSO: float = 0.6 
