@@ -53,7 +53,7 @@ PRESETS = {
         model="hh_rm03_neuron", params=dict(XM13_II),
         choice="as GBC (type II bushy, Cao et al. 2007 conductances): no evidence for a different "
                "type (the only SBC-specific model, Kuenzel et al. 2011, gerbil, also has "
-               "type-II-level KLT); type II-I (KLT 20 nS) is the variant if SBCs need more "
+               "type-II-level KLT); type II-I (R&M 2003: KLT 35 nS) is the variant if SBCs need more "
                "sustained firing",
         species="mouse VCN bushy cells (Cao et al. 2007); R&M 2003 kinetics (guinea pig)",
         temperature="kinetics at 22 degC, conductances at 33 degC, both moved to 37 degC",
