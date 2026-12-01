@@ -1,52 +1,64 @@
 SOUND LOCALIZATION MODEL: RESEARCH ROADMAP
-(short version, 2026-11-01, schedule added 2026-11-30; the detailed version is in git history, commit 1798176)
+(short version, 2026-11-01, schedule added 2026-11-30, phases restructured 2026-12-01;
+the detailed version is in git history, commit 1798176)
 
-0. Reframing
 Goal: understand how the IC codes the angle, level and frequency of a single
 static sound (HRTF -> IC), propose how it is decoded, then compare
-physiological and pathological parameters. Bottom-up: build and validate,
+physiological and pathological conditions. Bottom-up: build and validate,
 describe the code, then decode.
-NEURON network integration: the colleague's multicompartment NEURON network
-  (ANF -> MSO/LSO, population-specific currents and morphology, spikes passed
-  between stages as GDF files from the terminal axon compartment), once their
-  PR is merged. It drives the LFP/ABR and is the HH side of the comparison below
-Point-HH network (bridge LIF <-> multicompartment): the same NEST network with every population
-  as a literature-validated HH point neuron (NESTML; MNTB = Macica Kv3.1 model, SBC/GBC =
-  Rothman & Manis 2003, MSO/LSO/LNTB from the literature). Same topology, convergence and delays;
-  synaptic weights retuned to the same targets. Each step changes one thing: LIF -> HH point
-  (membrane dynamics), HH point -> multicompartment (morphology, dipoles).
-  Cells validated alone first (simulate/validate_cell.py), then in the network (same targets).
-  IC and decoding stay on LIF unless HH meets the targets clearly better by the SOC freeze
 Species and temperature scaling: human anatomy, cochlea, HRTF and delays;
-  neuron dynamics from other mammals, corrected to 37 °C (Q10)
+  neuron dynamics from other mammals.
 
-1. Tuning and sensitivity analysis on monaural populations (SBC, GBC, MNTB, LNTB)
+0. Three brainstem networks, one shared wiring
+All three use the same topology, convergence, delays and synaptic kinetics
+(simulate/models/shared_params.py); each step changes one thing:
+LIF -> HH point (membrane dynamics), HH point -> multicompartment (morphology, dipoles).
+- LIF point network (simulate/models/lif/): exists. Parameters almost completely tuned
+  to literature values from mouse/gerbil neurons recorded in vitro, so no temperature
+  or species correction.
+- HH point network (simulate/models/hh_point/): cells exist, network does not yet.
+  Literature models adapted to 37 °C (per-channel Q10): MNTB = Macica Kv3.1,
+  SBC/GBC/LNTB/MSO/LSO = Rothman & Manis 2003 variants. Reuses the LIF wiring,
+  synaptic weights retuned to the same targets. Cells validated alone first
+  (simulate/validate_cell.py), then in the network.
+- HH multicompartment network (reconstruction/): the colleague's NEURON network,
+  population-specific currents (some models from the literature, some written by the
+  colleague) and morphology; spikes passed between stages as GDF files from the
+  terminal axon compartment. Used for LFP and scalp ABR reconstruction.
+Roles:
+- Encoding and decoding results (phases 1-3) run on ONE point-neuron network: the
+  better of LIF and HH point, chosen on cell validation plus the monaural protocol
+  (same targets for both). Default is LIF if the HH point network is not ready.
+- ABR reconstruction always uses the multicompartment network.
+-> all three networks run; point-neuron network chosen
+
+1. Tuning and freezing (monaural, then binaural), on the chosen point-neuron network
+1a. Monaural populations (SBC, GBC, MNTB, LNTB)
 Tune to: PSTH class (primary-like, primary-with-notch), vector strength,
   rate-level curves, first-spike latency and jitter
   (needs tones longer than the current 60 ms simulation)
 Fit absolute delays to human ABR wave I-III latencies, keeping relative E/I timing fixed
 Sensitivity analysis of these metrics
 -> freeze monaural baseline
-
-2. Tuning and sensitivity analysis on binaural populations (LSO, MSO)
+1b. Binaural populations (LSO, MSO)
 LSO: rate-ILD for several neurons and levels -> ipsilateral-favouring sigmoid
 LSO: click rate-ITD for several low-CF neurons and levels -> contralateral-favouring
   (Beiderbeck 2018); shifts with relative E/I timing (dt sweeps). Likely where
-  LIF fails (post-inhibitory facilitation): cross-check with step 0
+  LIF fails (post-inhibitory facilitation): cross-check with the HH point cells
 MSO: rate-ITD at several tones per neuron, for different neurons and levels -> peaked shape
 Adaptation mechanisms, added as physiology (not chosen by the decoder):
   GABA_B in the MSO (Stange 2013), level adaptation of the inputs
 Sensitivity analysis: extend the ILD50 sweep driver to ITD
 -> freeze SOC baseline
 
-3. Adding DNLL and IC
+2. IC and DNLL, then decoding
+2a. Build and tune
 IC: ipsilateral MSO (excitatory), contralateral LSO (excitatory),
   ipsilateral LSO (inhibitory), contralateral CN
 DNLL: bilateral GABAergic inhibition onto the IC
-Fit absolute delays to human ABR wave IV-V latencies
--> freeze IC before step 4: no decoding hypothesis shapes its parameters
-
-4. Describe the IC code and formulate decoding hypotheses
+Tune via ABR: absolute delays to human ABR wave IV-V latencies
+-> freeze IC before 2b: no decoding hypothesis shapes its parameters
+2b. Describe the IC code and formulate decoding hypotheses
 IC code: tuning to angle, level and frequency (HRTF, ITD-only and ILD-only stimuli)
 Decoders: 2-channel (left vs right); 4-channel (MSO + LSO paths per
   hemisphere, Lingner 2018); pattern/optimal (Goodman 2013)
@@ -54,14 +66,17 @@ Compare decoders on accuracy and on level and frequency invariance
 Adaptation test (adapter -> probe, longer stimuli): compare each decoder's
   predicted perceptual shifts with Lingner 2018, the key test of the 4-channel model
 
-5. Pathologies (rerun step 4 unchanged, with pathological parameters)
-Peripheral hearing loss, ideally asymmetric: the altered condition for the
-  Trieste talk (non-negotiable). Defined in week 4, run with the SOC batch in week 5
-Ataxia (PW work on HH models)
-Cochlear implants
+3. Pathologies (rerun 2b unchanged, with pathological front-end or cells)
+No hearing-loss simulation. Two altered conditions, both drop-in replacements:
+- Cochlear implant: the MATLAB CI model (simulate/cochleas/CICochlea.py,
+  external/CI_Model_1) in place of Zilany. Needs MATLAB, so ANF spikes are
+  generated locally and copied to the cluster cache. The altered condition for
+  the Trieste talk (non-negotiable)
+- Ataxia: ataxic MNTB and LSO HH cells (from the parallel ataxia project) in place
+  of the healthy ones. Needs the HH point network (or the multicompartment one)
 
 
-6. Schedule: 27 Nov 2026 -> Trieste conference 9-12 Feb 2027 (talk Thu 11 Feb 13:30)
+4. Schedule: 27 Nov 2026 -> Trieste conference 9-12 Feb 2027 (talk Thu 11 Feb 13:30)
 Format: main work | cluster in parallel | reading | milestone
 
 W0  Fri 27-Sun 29 Nov  [late: folded into W1 Mon-Tue]
@@ -69,41 +84,45 @@ W0  Fri 27-Sun 29 Nov  [late: folded into W1 Mon-Tue]
     Ask the colleague for a firm NEURON PR date
     | - | Ashida 2026 (reread); Rothman & Manis 2003
     | pipeline runs with caching
-W1  30 Nov-6 Dec   SBC/GBC/MNTB/LNTB tuning; fit ABR wave I-III delays; NEURON PR merged
-    (30 Nov): point-HH network started, MNTB (Macica) cell validation
+W1  30 Nov-6 Dec   SBC/GBC/MNTB/LNTB tuning (LIF); fit ABR wave I-III delays;
+    NEURON PR merged (30 Nov); HH point cells for all populations validated;
+    shared parameters for the three networks; HH point network wiring started
     | baseline monaural runs | Grothe, Pecka & McAlpine 2010 (Physiol Rev)
     | monaural metrics in range
-W2  7-13 Dec       monaural sensitivity and fixes; start LSO rate-ILD Thu;
-    HH SBC/GBC/LNTB cells validated, HH monaural network on the monaural protocol
+W2  7-13 Dec       monaural sensitivity and fixes; HH point network on the monaural
+    protocol vs LIF; choose the point-neuron network (Thu 10 Dec); start LSO rate-ILD Thu
+    (criterion: LIF SBC cannot meet spont + driven rate + VS together, spont ~0 at 12 nS,
+    kept as a known limitation; check whether the HH point SBC with KLT does)
     | monaural sensitivity | Beiderbeck 2018; Ashida et al. 2024; Joris & Yin 1995;
       Tollin & Yin 2005
-    | FREEZE MONAURAL (Fri 11 Dec)
-W3  14-20 Dec      LSO click rate-ITD with dt sweeps; MSO rate-ITD; check LIF;
-    HH MSO/LSO cells, HH binaural network vs LIF
+    | PHASE 0 DONE: point-neuron network chosen (Thu 10 Dec); FREEZE MONAURAL (Fri 11 Dec)
+W3  14-20 Dec      LSO click rate-ITD with dt sweeps; MSO rate-ITD; LSO post-inhibitory
+    facilitation check (LIF vs HH point cells)
     | ILD50/ITD sweeps | Brand 2002; Pecka 2008; Tollin & Yin 2002; Stange-Marten 2017
-    | PR go/no-go (Fri 18 Dec)
-W4  21-27 Dec      GABA_B in MSO, input level adaptation; SOC sensitivity; define
-    the hearing-loss condition; pilot batch ~23 Dec
+W4  21-27 Dec      GABA_B in MSO, input level adaptation; SOC sensitivity;
+    generate CI ANF spikes locally (MATLAB) and copy them to the cluster cache;
+    pilot batch ~23 Dec
     | SOC sensitivity, pilot | Stange 2013; Magnusson 2008; Gleiss, Encke et al. 2019;
       Dahmen 2010
     | FREEZE SOC (Sun 27 Dec)
-W5  28 Dec-3 Jan   build DNLL/IC on pilot cache; decoder code on synthetic data
-    | full SOC batch: normal + hearing loss, adapter->probe included
+W5  28 Dec-3 Jan   build DNLL/IC on pilot cache; decoder code on synthetic data;
+    plug the ataxic MNTB/LSO cells into the HH point network
+    | full SOC batch: normal + CI (+ ataxia if ready), adapter->probe included
     | Pecka 2007 (DNLL); McAlpine 2001; Wang et al. 2014; Liu et al. 2010
     | SOC cache ready
-W6  4-10 Jan       IC validation; ABR wave IV-V delays
+W6  4-10 Jan       IC validation; ABR wave IV-V delays (multicompartment ABR)
     | IC on full cache | Day & Delgutte 2013; Goodman et al. 2013; Grothe & Pecka 2014;
       Groh et al. 2003
     | FREEZE IC (Sun 10 Jan)
 W7  11-17 Jan      IC code: angle, level, frequency tuning under HRTF, ITD-only,
-    ILD-only; first look at hearing-loss IC
+    ILD-only; first look at CI (and ataxia) IC
     | IC runs, more seeds | Lingner 2018; Ihlefeld 2019; Litovsky 2002; Laumen 2016
     | IC code characterized
 W8  18-24 Jan      decoders (2-ch, 4-ch, pattern); invariance; adapter->probe vs
-    Lingner; normal vs hearing loss through the same decoders
+    Lingner; normal vs CI (vs ataxia) through the same decoders
     | re-runs | Macpherson & Middlebrooks 2002; Dietz et al. 2018;
       Francl & McDermott 2022; Joris & van der Heijden 2019
-    | step 4 results
+    | phase 2b and 3 results
 W9  Mon 25-Wed 27 Jan  buffer, then final figures chosen with the talk in mind
     | RESEARCH BLOCK DONE (Wed 27 Jan)
 W10 Thu 28 Jan-Wed 3 Feb  talk draft: basics + no-map hook; model, validation,
@@ -123,12 +142,15 @@ Mon 8 Feb  travel to Trieste
     Apostolides): note anything to reference. 11 Feb 13:30: talk
 
 Decision rules
-- NEURON PR merged 30 Nov. Point-HH network is first in the cut order: if it slips, keep the
-  validated HH cells and finish the network after the conference
-- LIF fails on LSO post-inhibitory facilitation: upgrade only the LSO to an active IF model
+- Point-neuron choice (Thu 10 Dec): if the HH point network is not on the monaural
+  protocol by then, LIF is the encoding/decoding network; the HH point network is
+  finished in parallel for ataxia and after the conference
+- LIF chosen and fails on LSO post-inhibitory facilitation: upgrade only the LSO to
+  an active IF model (or the HH point LSO cell)
 - ABR delay fits slip: use literature delays, refit later
 - Week 5 is the safety valve: if the SOC freeze slips, start the batch later and
   freeze the IC by ~13 Jan
-- The altered condition is non-negotiable. Cut order if needed:
-  1. point-HH network  2. exhaustive LNTB tuning  3. extra levels and subjects  4. adapter->probe (last)
+- The CI condition is non-negotiable. Ataxia follows the HH point network: if that
+  slips, ataxia moves after the conference. Cut order if needed:
+  1. ataxia condition  2. exhaustive LNTB tuning  3. extra levels and subjects  4. adapter->probe (last)
 - Reading overflow: push a hot week's reading to W10-11, never the speaker reading
