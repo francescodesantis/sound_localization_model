@@ -12,8 +12,8 @@ from brian2 import Hz
 from utils.anf_utils import ZI_COC_KEY, CI_COC_KEY, create_sound_key, load_anf_response
 from utils.cochlea_utils import ANGLES
 from utils.path_utils import Paths, save_current_conf
-from models.BrainstemModel.BrainstemModel import BrainstemModel
-from models.BrainstemModel.params_ataxia import Parameters as params
+from models.lif.BrainstemModel import BrainstemModel
+from models.lif.params_ataxia import Parameters as params
 from utils.custom_sounds import Click, Tone, ToneBurst, WhiteNoise, Click_Train, HarmonicComplex
 from utils.log_utils import logger, tqdm
 

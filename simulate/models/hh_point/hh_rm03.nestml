@@ -1,6 +1,6 @@
 # hh_rm03: single-compartment HH model with the Rothman & Manis 2003 channel family (J Neurophysiol
 # 89:3070, 3083, 3097), shared by the point-HH populations SBC, GBC, LNTB, MSO and LSO; they differ
-# only in parameters (simulate/models/nestml/hh_populations.py).
+# only in parameters (simulate/models/hh_point/hh_populations.py).
 #
 # Channels (equations as cnmodel / reconstruction/models/avcn/*.mod):
 #   Na   gNa  m^3 h                                  (nacn)

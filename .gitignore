@@ -56,4 +56,4 @@ reconstruction/ABR_reconstruction/plots/research_common.py
 reconstruction/models/avcn/arm64
 reconstruction/models/mntb/arm64
 reconstruction/models/mso/arm64
-simulate/models/nestml/build/
+simulate/models/hh_point/build/

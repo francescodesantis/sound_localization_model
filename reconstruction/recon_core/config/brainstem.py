@@ -1,5 +1,5 @@
 """
-Live bridge to the NEST network definition (simulate/models/BrainstemModel/params.py).
+Live bridge to the NEST network definition (simulate/models/lif/params.py).
 
 params.py imports `utils.cochlea_utils`, so simulate/ itself goes on sys.path;
 the import pulls in brian2, so the instance is built once and cached.
@@ -14,7 +14,7 @@ from recon_core.utils.bootstrap import REPO_ROOT
 
 # simulate/ is a sibling of reconstruction/, at the repository root.
 SIMULATE_DIR = os.path.join(REPO_ROOT, 'simulate')
-PARAMS_FILE = os.path.join(SIMULATE_DIR, 'models', 'BrainstemModel', 'params.py')
+PARAMS_FILE = os.path.join(SIMULATE_DIR, 'models', 'lif', 'params.py')
 
 
 @functools.lru_cache(maxsize=1)
@@ -26,7 +26,7 @@ def parameters():
     if SIMULATE_DIR not in sys.path:
         sys.path.insert(0, SIMULATE_DIR)
     try:
-        from models.BrainstemModel.params import Parameters
+        from models.lif.params import Parameters
     except ImportError as exc:                              # pragma: no cover
         raise ImportError(
             f'cannot import the NEST network parameters from {PARAMS_FILE}.\n'

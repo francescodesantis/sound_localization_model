@@ -2,7 +2,7 @@
 ILD50 parameter-sweep definitions (edit here).
 
 A sweep is a list of configurations; each configuration is a dict of
-overrides applied on top of the defaults in models/BrainstemModel/params.py,
+overrides applied on top of the defaults in models/lif/params.py,
 keyed by dotted path ("SYN_WEIGHTS.SBCs2LSO" -> p.SYN_WEIGHTS.SBCs2LSO).
 Every configuration is simulated with the same seeds (0..N_SEEDS-1), so the
 ANF responses are shared across configurations (common random numbers) and

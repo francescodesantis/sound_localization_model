@@ -37,7 +37,7 @@ from utils.path_utils import Paths, save_current_conf
 from utils.custom_sounds import Tone
 from utils.anf_utils import ZI_COC_KEY, create_sound_key, load_anf_response
 from utils.cochlea_utils import CFMAX, CFMIN
-from models.BrainstemModel.params import Parameters as params
+from models.lif.params import Parameters as params
 import ild50_sweep_config as C
 
 MODE = "artificial_ild"  # Zilany mode: right level = cue (absolute dB), left fixed
@@ -326,7 +326,7 @@ def cmd_run(args):
     prefetch(tone, sorted({seed for _, _, seed in todo}))
 
     import nest
-    from models.BrainstemModel.BrainstemModel import BrainstemModel
+    from models.lif.BrainstemModel import BrainstemModel
 
     nest.set_verbosity("M_ERROR")
     for name, eff, seed in todo:

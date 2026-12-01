@@ -5,7 +5,7 @@ Two kinds of value live here:
 
 1. Mirrored from the NEST network: population sizes, convergences, synaptic
    weights and delays, reversal and resting potentials, synaptic time
-   constants. They are read live from simulate/models/BrainstemModel/params.py
+   constants. They are read live from simulate/models/lif/params.py
    through recon_core.config.brainstem and are never retyped here.
 2. Reconstruction only: NEURON timestep, morphology geometry, probe layout,
    ABR filter band, conduction delays the point-neuron network cannot carry.

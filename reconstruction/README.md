@@ -67,7 +67,7 @@ reconstruction/
 ```
 
 Synaptic weights, delays, population sizes and convergences are read from
-`simulate/models/BrainstemModel/params.py`; reconstruction-only constants live
+`simulate/models/lif/params.py`; reconstruction-only constants live
 in `recon_core/config/params.py`.
 
 See `commands.txt` for every option and the LFP commands.

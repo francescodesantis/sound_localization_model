@@ -36,8 +36,12 @@ simulate/            Stages 1–2: stimuli, cochlear models, NEST brainstem netw
   cochleas/            Zilany, Gammatone, Tan–Carney and CI front-ends
   models/
     SpikingModel.py      base class
-    BrainstemModel/      network (BrainstemModel.py, BrainstemModel_SPN.py) and
+    lif/                 LIF point network (BrainstemModel.py, BrainstemModel_SPN.py) and
                          parameter sets (params.py, paper_params.py, params_ataxia.py)
+    hh_point/            point-HH cells in NESTML (hh_rm03, hh_mntb_macica[_q10]), their
+                         per-population parameters (hh_populations.py) and module build
+    BrainstemModel/      alias of lif/ so results pickled before the move still load
+                         (the multicompartment HH network is in reconstruction/)
   utils/               stimuli, HRTF handling, ANF caching, paths, logging,
                        patched brian2hears / NEST helpers
 
@@ -133,7 +137,7 @@ What to configure in `main.py`:
 | Cochlea | `cochlea_key` | `ZI_COC_KEY` (Zilany, default), `CI_COC_KEY`, ... |
 | Network parameters | `params(...)` objects in `ps` | override fields such as `p.SYN_WEIGHTS.*`, `p.SYN_DELAYS.*`, RNG seeds |
 
-Defaults for every network parameter (population sizes, convergence, weights, delays, membrane constants) are in `simulate/models/BrainstemModel/params.py`. Use `python params_GUI.py` (from `simulate/`) to explore them interactively.
+Defaults for every network parameter (population sizes, convergence, weights, delays, membrane constants) are in `simulate/models/lif/params.py`. Use `python params_GUI.py` (from `simulate/`) to explore them interactively.
 
 For each condition the script resets NEST, generates (or loads) the ANF response, builds `BrainstemModel`, simulates it and records spikes from every population on both sides.
 
@@ -182,7 +186,7 @@ Output is written to `reconstruction/abr_results/<pic stem>_<condition>/`.
 
 ### How it works
 
-- `recon_core/brainstem.py` reads delays, reversal potentials and population sizes **directly** from `simulate/models/BrainstemModel/params.py`, so the reconstruction always matches the network that produced the spikes.
+- `recon_core/brainstem.py` reads delays, reversal potentials and population sizes **directly** from `simulate/models/lif/params.py`, so the reconstruction always matches the network that produced the spikes.
 - Each nucleus (MSO, LSO, AVCN GBC/SBC, MNTB and calyx) is a hybridLFPy population built on `recon_core/population.py`, using the NEURON morphologies in `reconstruction/models/`.
 - Nucleus positions (MNI atlas coordinates) and electrodes live in `recon_core/head_geometry.py`. The auditory-nerve trajectory lives in `recon_core/anf_geometry.py`.
 - Each nucleus's current dipole is projected to the scalp through a 4-sphere volume conductor (`recon_core/head_model.py`). Because projection is linear, nuclei are simulated independently and summed afterwards by `main_abr_full.py`.

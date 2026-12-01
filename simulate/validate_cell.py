@@ -16,7 +16,7 @@ Protocols (current is injected through I_e, so any NEST model works):
              within 2 ms, latency and jitter
 
 Usage (run from simulate/):
-    python validate_cell.py --preset GBC [--set g_KLT=150 ...]     (models/nestml/hh_populations.py)
+    python validate_cell.py --preset GBC [--set g_KLT=150 ...]     (models/hh_point/hh_populations.py)
     python validate_cell.py --model hh_mntb_macica_neuron --pop MNTBC [--set celsius=37 ...]
 Outputs: results/cell_validation/<model>_<pop>[_<overrides>]/ (summary.json, cell.pdf); the LIF of
 the same population is always simulated alongside (--no-lif to skip).
@@ -30,9 +30,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from models.BrainstemModel.params import Parameters
-from models.nestml.build_module import load_module
-from models.nestml.hh_populations import PRESETS
+from models.lif.params import Parameters
+from models.hh_point.build_module import load_module
+from models.hh_point.hh_populations import PRESETS
 
 DT = 0.01  # ms, as the network (CONFIG.NEST_KERNEL_PARAMS)
 STEP_MIN, STEP_MAX, STEP_D = -100, 800, 25  # pA

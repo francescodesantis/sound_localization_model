@@ -1,10 +1,10 @@
 """
 Compile the NESTML neuron models in this directory into the NEST extension module `hhmodule`.
 
-    cd simulate && python models/nestml/build_module.py
+    cd simulate && python models/hh_point/build_module.py
 
 Then call load_module(nest) after every nest.ResetKernel() (ResetKernel unloads extension
-modules in NEST 3.8). Build files go to models/nestml/build/ (not versioned).
+modules in NEST 3.8). Build files go to models/hh_point/build/ (not versioned).
 
 macOS: the conda clang 14 cannot parse the libc++ headers of recent macOS SDKs. Build with an
 older SDK: SDKROOT=CONDA_BUILD_SYSROOT=/Library/Developer/CommandLineTools/SDKs/MacOSX13.3.sdk

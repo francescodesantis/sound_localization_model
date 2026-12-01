@@ -36,14 +36,14 @@ from utils.log_utils import logger
 from utils.path_utils import Paths
 from utils.custom_sounds import PaddedClick, PaddedTone
 from utils.anf_utils import ZI_COC_KEY, load_anf_response
-from models.BrainstemModel.params import Parameters as params
+from models.lif.params import Parameters as params
 from main_ild50_sweep import _get, _set, config_name, effective_overrides
 import spike_cache_config as C
 
 HERE = Path(__file__).resolve().parent
 # Source files whose changes change the spikes for identical parameters
 MODEL_SOURCES = [
-    HERE / "models/BrainstemModel/BrainstemModel.py",
+    HERE / "models/lif/BrainstemModel.py",
     HERE / "utils/manual_fixes_to_nest/connect.py",
     HERE / "utils/anf_utils.py",
     HERE / "cochleas/ZilanyCochlea.py",
@@ -266,7 +266,7 @@ def cmd_run(args):
     prefetch([(spec, seed) for _, _, spec, seed, _ in todo])
 
     import nest
-    from models.BrainstemModel.BrainstemModel import BrainstemModel
+    from models.lif.BrainstemModel import BrainstemModel
 
     nest.set_verbosity("M_ERROR")
     save = C.PROTOCOLS[args.protocol]["save"]

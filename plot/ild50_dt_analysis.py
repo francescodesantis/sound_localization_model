@@ -38,7 +38,7 @@ import pandas as pd
 
 from ild50_sweep_analysis import (HALF_OCT, PROFILE_CENTERS, cf_window, load_sweeps, select_neurons, summarize,
                                   summarize_profile, window_label)
-from simulate.models.BrainstemModel.params import Parameters
+from simulate.models.lif.params import Parameters
 
 EXC_PATH = ["SYN_DELAYS.ANFs2SBCs", "SYN_DELAYS.SBCs2LSO"]
 INH_PATH = ["SYN_DELAYS.ANFs2GBCs", "SYN_DELAYS.GBCs2MNTBCs", "SYN_DELAYS.MNTBCs2LSO"]
