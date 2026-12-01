@@ -94,7 +94,7 @@ class INH_REV:
 class TAUS_EX_RISE:
     SBC: float = 0.2
     GBC: float = 0.2
-    LNTBC: float = 0.25
+    LNTBC: float = 0.1  # fitted: LIF EPSP 10-90 % rise 0.52 ms vs 0.56 ms (Roberts et al. 2014 Table 1, gerbil slice, 35 degC); EPSC not measured (was 0.25)
     MNTBC: float = 0.1
     LSO: float = 0.2
     MSO: float = 0.2
@@ -105,7 +105,7 @@ class TAUS_EX_RISE:
 class TAUS_EX_DECAY:
     SBC: float = 0.5
     GBC: float = 0.5
-    LNTBC: float = 3.8
+    LNTBC: float = 0.33  # fitted to Roberts 2014 Table 1: EPSP decay tau 3.84 ms ~ tau_m 4.04 ms, so the conductance itself decays fast; the old 3.8 matches the EPSP decay, not an EPSC decay (was 3.8)
     MNTBC: float = 0.17
     LSO: float = 0.5  # 1
     MSO: float = 0.5

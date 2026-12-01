@@ -71,4 +71,12 @@ PROTOCOLS = {
         "n_seeds": 1,
         "save": MONAURAL_SAVE,
     },
+    # LNTB tuning check: the smoke stimuli plus a 4 kHz tone (CV and PSTH class targets are
+    # defined at CLASS_FREQ = CV_FREQ = 4 kHz in plot/monaural_targets.py).
+    "lntb_check": {
+        "stimuli": [tone(500, 60), tone(4000, 60), click(80)],
+        "configs": [{}],
+        "n_seeds": 1,
+        "save": MONAURAL_SAVE,
+    },
 }
