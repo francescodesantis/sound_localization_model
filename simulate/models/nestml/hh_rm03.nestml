@@ -1,0 +1,159 @@
+# hh_rm03: single-compartment HH model with the Rothman & Manis 2003 channel family (J Neurophysiol
+# 89:3070, 3083, 3097), shared by the point-HH populations SBC, GBC, LNTB, MSO and LSO; they differ
+# only in parameters (simulate/models/nestml/hh_populations.py).
+#
+# Channels (equations as cnmodel / reconstruction/models/avcn/*.mod):
+#   Na   gNa  m^3 h                                  (nacn)
+#   KHT  gKHT (nf n^2 + (1 - nf) p), nf = 0.85      (kht)
+#   KLT  gKLT w^4 z, steady-state z >= zss = 0.5    (klt)
+#   Ih   gh   r                                      (ihvcn)
+#   leak gL
+# Kinetics: x' = (x_inf(V) - x) / (tau_x(V) / phi), fitted at T_kin = 22 degC.
+#
+# Temperature (same rule as hh_mntb_macica_q10): rate factors q10^((celsius - T_kin) / 10) with
+#   Na m 2.2, Na h 2.9 (Schwarz & Eikhof 1987), K gates n, p, w, z 3.0 (R&M 2003), Ih r 3.0
+#   (Pena et al. 2006: 2.9/3.1); conductance factors q10^((celsius - T_g) / 10) with Na 2.0
+#   (R&M 2003 / cnmodel), KLT 2.0 (Cao & Oertel 2005), KHT 1.0 (Cao & Oertel 2005), Ih 1.3 (Pena
+#   et al. 2006); leak not scaled. T_g is the temperature the conductances refer to (22 degC for
+#   R&M 2003, the recording temperature for sets fitted to warm data).
+#
+# v_shift shifts every activation/inactivation curve and time constant by +v_shift mV (curves
+# evaluated at V_m - v_shift; Ashida et al. 2017 LSO: +5 mV).
+# Synapses: conductance-based beta functions as iaf_cond_beta (weight = peak conductance in nS,
+# inhibitory connections negative), as hh_mntb_macica.
+# Spike: emitted at the peak of an action potential above V_spike (default -20 mV).
+
+model hh_rm03_neuron:
+    state:
+        V_m mV = V_m_init
+        V_m_old mV = V_m_init
+        refr_t ms = 0 ms
+        m real = 1.0 / (1.0 + exp(-(V_m_init - v_shift + 38.0 mV) / 7.0 mV))
+        h real = 1.0 / (1.0 + exp((V_m_init - v_shift + 65.0 mV) / 6.0 mV))
+        n real = (1.0 + exp(-(V_m_init - v_shift + 15.0 mV) / 5.0 mV)) ** -0.5
+        p real = 1.0 / (1.0 + exp(-(V_m_init - v_shift + 23.0 mV) / 6.0 mV))
+        w real = (1.0 / (1.0 + exp(-(V_m_init - v_shift + 48.0 mV) / 6.0 mV))) ** 0.25
+        z real = zss + (1.0 - zss) / (1.0 + exp((V_m_init - v_shift + 71.0 mV) / 10.0 mV))
+        r real = 1.0 / (1.0 + exp((V_m_init - v_shift + 76.0 mV) / 7.0 mV))
+
+        g_ex real = 0
+        g_ex$ real = g_E_const * (1 / tau_syn_rise_E - 1 / tau_syn_decay_E)
+        g_in real = 0
+        g_in$ real = g_I_const * (1 / tau_syn_rise_I - 1 / tau_syn_decay_I)
+
+    equations:
+        # Synapses: beta conductances (iaf_cond_beta)
+        kernel g_ex' = g_ex$ - g_ex / tau_syn_rise_E,
+               g_ex$' = -g_ex$ / tau_syn_decay_E
+        kernel g_in' = g_in$ - g_in / tau_syn_rise_I,
+               g_in$' = -g_in$ / tau_syn_decay_I
+        inline I_syn_exc pA = convolve(g_ex, exc_spikes) * nS * (E_ex - V_m)
+        inline I_syn_inh pA = convolve(g_in, inh_spikes) * nS * (E_in - V_m)
+
+        # Ionic currents
+        inline I_Na pA = phi_gNa * g_Na * m * m * m * h * (E_Na - V_m)
+        inline I_KHT pA = phi_gKHT * g_KHT * (nf * n * n + (1 - nf) * p) * (E_K - V_m)
+        inline I_KLT pA = phi_gKLT * g_KLT * w * w * w * w * z * (E_K - V_m)
+        inline I_h pA = phi_gh * g_h * r * (E_h - V_m)
+        inline I_L pA = g_L * (E_L - V_m)
+
+        # Gating (R&M 2003), V in mV relative to the shifted curves
+        inline Vs real = (V_m - v_shift) / mV
+        inline m_inf real = 1.0 / (1.0 + exp(-(Vs + 38.0) / 7.0))
+        inline h_inf real = 1.0 / (1.0 + exp((Vs + 65.0) / 6.0))
+        inline tau_m ms = (10.0 / (5.0 * exp((Vs + 60.0) / 18.0) + 36.0 * exp(-(Vs + 60.0) / 25.0)) + 0.04) * ms
+        inline tau_h ms = (100.0 / (7.0 * exp((Vs + 60.0) / 11.0) + 10.0 * exp(-(Vs + 60.0) / 25.0)) + 0.6) * ms
+        inline n_inf real = (1.0 + exp(-(Vs + 15.0) / 5.0)) ** -0.5
+        inline p_inf real = 1.0 / (1.0 + exp(-(Vs + 23.0) / 6.0))
+        inline tau_n ms = (100.0 / (11.0 * exp((Vs + 60.0) / 24.0) + 21.0 * exp(-(Vs + 60.0) / 23.0)) + 0.7) * ms
+        inline tau_p ms = (100.0 / (4.0 * exp((Vs + 60.0) / 32.0) + 5.0 * exp(-(Vs + 60.0) / 22.0)) + 5.0) * ms
+        inline w_inf real = (1.0 / (1.0 + exp(-(Vs + 48.0) / 6.0))) ** 0.25
+        inline z_inf real = zss + (1.0 - zss) / (1.0 + exp((Vs + 71.0) / 10.0))
+        inline tau_w ms = (100.0 / (6.0 * exp((Vs + 60.0) / 6.0) + 16.0 * exp(-(Vs + 60.0) / 45.0)) + 1.5) * ms
+        inline tau_z ms = (1000.0 / (exp((Vs + 60.0) / 20.0) + exp(-(Vs + 60.0) / 8.0)) + 50.0) * ms
+        inline r_inf real = 1.0 / (1.0 + exp((Vs + 76.0) / 7.0))
+        inline tau_r ms = (100000.0 / (237.0 * exp((Vs + 60.0) / 12.0) + 17.0 * exp(-(Vs + 60.0) / 14.0)) + 25.0) * ms
+
+        m' = phi_m * (m_inf - m) / tau_m
+        h' = phi_h * (h_inf - h) / tau_h
+        n' = phi_K * (n_inf - n) / tau_n
+        p' = phi_K * (p_inf - p) / tau_p
+        w' = phi_K * (w_inf - w) / tau_w
+        z' = phi_K * (z_inf - z) / tau_z
+        r' = phi_r * (r_inf - r) / tau_r
+
+        # Membrane
+        V_m' = (I_Na + I_KHT + I_KLT + I_h + I_L + I_syn_exc + I_syn_inh + I_e + I_stim) / C_m
+        refr_t' = -1e3 * ms/s
+
+    parameters:
+        # Membrane (defaults: R&M 2003 type II, guinea-pig VCN bushy cell, 22 degC)
+        V_m_init mV = -64 mV
+        C_m pF = 12 pF
+        g_Na nS = 1000 nS
+        g_KHT nS = 150 nS
+        g_KLT nS = 200 nS
+        g_h nS = 20 nS
+        g_L nS = 2 nS
+        E_Na mV = 55 mV
+        E_K mV = -70 mV
+        E_h mV = -43 mV
+        E_L mV = -65 mV
+        nf real = 0.85
+        zss real = 0.5
+        v_shift mV = 0 mV
+        I_e pA = 0 pA
+        V_spike mV = -20 mV
+        refr_T ms = 0.6 ms
+
+        # Temperature
+        celsius real = 37.0      # simulation temperature [degC]
+        T_kin real = 22.0        # temperature of the R&M 2003 kinetics [degC]
+        T_g real = 22.0          # temperature the conductances refer to [degC]
+        q10_m real = 2.2
+        q10_h real = 2.9
+        q10_K real = 3.0
+        q10_r real = 3.0
+        q10_gNa real = 2.0
+        q10_gKHT real = 1.0
+        q10_gKLT real = 2.0
+        q10_gh real = 1.3
+
+        # Synapses (as iaf_cond_beta; the network overrides them from params.py)
+        E_ex mV = 0 mV
+        E_in mV = -75 mV
+        tau_syn_rise_E ms = 0.1 ms
+        tau_syn_decay_E ms = 0.6 ms
+        tau_syn_rise_I ms = 0.5 ms
+        tau_syn_decay_I ms = 2.0 ms
+
+    internals:
+        phi_m real = q10_m ** ((celsius - T_kin) / 10)
+        phi_h real = q10_h ** ((celsius - T_kin) / 10)
+        phi_K real = q10_K ** ((celsius - T_kin) / 10)
+        phi_r real = q10_r ** ((celsius - T_kin) / 10)
+        phi_gNa real = q10_gNa ** ((celsius - T_g) / 10)
+        phi_gKHT real = q10_gKHT ** ((celsius - T_g) / 10)
+        phi_gKLT real = q10_gKLT ** ((celsius - T_g) / 10)
+        phi_gh real = q10_gh ** ((celsius - T_g) / 10)
+
+        t_peak_E real = tau_syn_decay_E * tau_syn_rise_E * ln(tau_syn_decay_E / tau_syn_rise_E) / (tau_syn_decay_E - tau_syn_rise_E)
+        t_peak_I real = tau_syn_decay_I * tau_syn_rise_I * ln(tau_syn_decay_I / tau_syn_rise_I) / (tau_syn_decay_I - tau_syn_rise_I)
+        g_E_const real = 1 / (exp(-t_peak_E / tau_syn_decay_E) - exp(-t_peak_E / tau_syn_rise_E))
+        g_I_const real = 1 / (exp(-t_peak_I / tau_syn_decay_I) - exp(-t_peak_I / tau_syn_rise_I))
+
+    input:
+        exc_spikes <- excitatory spike
+        inh_spikes <- inhibitory spike
+        I_stim pA <- continuous
+
+    output:
+        spike
+
+    update:
+        V_m_old = V_m
+        integrate_odes()
+
+    onCondition(refr_t <= 0 ms and V_m > V_spike and V_m_old > V_m):
+        refr_t = refr_T
+        emit_spike()

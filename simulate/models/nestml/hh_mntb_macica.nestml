@@ -8,13 +8,8 @@
 #   - synapses: conductance-based beta functions for excitation and inhibition, as iaf_cond_beta
 #     (weight = peak conductance in nS; inhibitory connections have negative weights), so the
 #     network wiring of BrainstemModel can be reused unchanged;
-#   - temperature: each factor is q10_x^((celsius - T_kin) / 10). T_kin = 22 degC: the source
-#     slices were recorded at room temperature (22-25 degC). Default celsius = T_kin, i.e. all
-#     factors 1 and the original model. Q10 values for 37 degC (defaults below):
-#       Na activation m 2.2, Na inactivation h 2.9 (rat nerve, 20-37 degC; Schwarz & Eikhof 1987);
-#       K gates n, p, l, r 3.0 (Rothman & Manis 2003 / cnmodel convention; Kv1 3-4, Ranjan 2019);
-#       maximal conductances: Na 2.0 (R&M 2003 / cnmodel), KLT 2.0 (gKL, Cao & Oertel 2005),
-#       Kv3.1 1.0 (gKH unaffected by temperature, Cao & Oertel 2005); leak not scaled.
+#   - no temperature scaling: the rate constants are those of Wang et al. 1998, recorded at
+#     room temperature (20-22 degC). hh_mntb_macica_q10 is the same model moved to 37 degC.
 #   - no Ih (as the original).
 # Spike: emitted at the peak of an action potential above 0 mV (as the original), i.e. ~0.1-0.2 ms
 # after the upstroke threshold crossing.
@@ -50,37 +45,37 @@ model hh_mntb_macica_neuron:
         # =====================================================
         # Ionic currents
         # =====================================================
-        inline I_Na pA = phi_gNa * g_Na * m * m * m * h * (E_Na - V_m)
-        inline I_Kv3_1 pA = phi_gKv3 * g_Kv3_1 * n * n * n * (0.8 + 0.2 * p) * (E_Kv3_1 - V_m)
-        inline I_K_LT pA = phi_gKLT * g_K_LT * l * r * (E_K_LT - V_m)
+        inline I_Na pA = g_Na * m * m * m * h * (E_Na - V_m)
+        inline I_Kv3_1 pA = g_Kv3_1 * n * n * n * (0.8 + 0.2 * p) * (E_Kv3_1 - V_m)
+        inline I_K_LT pA = g_K_LT * l * r * (E_K_LT - V_m)
         inline I_L pA = g_L * (E_L - V_m)
 
         # =====================================================
-        # Gating (rates x phi_m / phi_h / phi_K, the temperature factors)
+        # Gating
         # =====================================================
         inline alpha_n real = k_alpha_n * exp(eta_alpha_n * (V_m / mV))
         inline beta_n real = k_beta_n * exp(eta_beta_n * (V_m / mV))
-        n' = phi_K * (alpha_n * (1.0 - n) - beta_n * n) / ms
+        n' = (alpha_n * (1.0 - n) - beta_n * n) / ms
 
         inline alpha_p real = k_alpha_p * exp(eta_alpha_p * (V_m / mV))
         inline beta_p real = k_beta_p * exp(eta_beta_p * (V_m / mV))
-        p' = phi_K * (alpha_p * (1.0 - p) - beta_p * p) / ms
+        p' = (alpha_p * (1.0 - p) - beta_p * p) / ms
 
         inline alpha_l real = k_alpha_l * exp(eta_alpha_l * (V_m / mV))
         inline beta_l real = k_beta_l * exp(eta_beta_l * (V_m / mV))
-        l' = phi_K * (alpha_l * (1.0 - l) - beta_l * l) / ms
+        l' = (alpha_l * (1.0 - l) - beta_l * l) / ms
 
         inline alpha_r real = k_alpha_r * exp(eta_alpha_r * (V_m / mV))
         inline beta_r real = k_beta_r * exp(eta_beta_r * (V_m / mV))
-        r' = phi_K * (alpha_r * (1.0 - r) - beta_r * r) / ms
+        r' = (alpha_r * (1.0 - r) - beta_r * r) / ms
 
         inline alpha_m real = k_alpha_m * exp(eta_alpha_m * (V_m / mV))
         inline beta_m real = k_beta_m * exp(eta_beta_m * (V_m / mV))
-        m' = phi_m * (alpha_m * (1.0 - m) - beta_m * m) / ms
+        m' = (alpha_m * (1.0 - m) - beta_m * m) / ms
 
         inline alpha_h real = k_alpha_h * exp(eta_alpha_h * (V_m / mV))
         inline beta_h real = k_beta_h * exp(eta_beta_h * (V_m / mV))
-        h' = phi_h * (alpha_h * (1.0 - h) - beta_h * h) / ms
+        h' = (alpha_h * (1.0 - h) - beta_h * h) / ms
 
         # =====================================================
         # Membrane equation
@@ -102,16 +97,6 @@ model hh_mntb_macica_neuron:
         E_L mV = -63.0 mV
         I_e pA = 0.0 pA
         refr_T ms = 0.6 ms
-
-        # Temperature
-        celsius real = 22.0      # simulation temperature [degC]
-        T_kin real = 22.0        # temperature of the rate constants [degC] (slices at 22-25 degC)
-        q10_m real = 2.2         # Na activation rates
-        q10_h real = 2.9         # Na inactivation rates
-        q10_K real = 3.0         # K gating rates (n, p, l, r)
-        q10_gNa real = 2.0       # maximal conductances
-        q10_gKLT real = 2.0
-        q10_gKv3 real = 1.0
 
         # Synapses (as iaf_cond_beta; the network overrides them from params.py)
         E_ex mV = 0 mV
@@ -152,13 +137,6 @@ model hh_mntb_macica_neuron:
         eta_beta_h real = 0.0691
 
     internals:
-        phi_m real = q10_m ** ((celsius - T_kin) / 10)
-        phi_h real = q10_h ** ((celsius - T_kin) / 10)
-        phi_K real = q10_K ** ((celsius - T_kin) / 10)
-        phi_gNa real = q10_gNa ** ((celsius - T_kin) / 10)
-        phi_gKLT real = q10_gKLT ** ((celsius - T_kin) / 10)
-        phi_gKv3 real = q10_gKv3 ** ((celsius - T_kin) / 10)
-
         alpha_n_init real = k_alpha_n * exp(eta_alpha_n * (V_m_init / mV))
         beta_n_init real = k_beta_n * exp(eta_beta_n * (V_m_init / mV))
         alpha_p_init real = k_alpha_p * exp(eta_alpha_p * (V_m_init / mV))

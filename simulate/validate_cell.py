@@ -16,6 +16,7 @@ Protocols (current is injected through I_e, so any NEST model works):
              within 2 ms, latency and jitter
 
 Usage (run from simulate/):
+    python validate_cell.py --preset GBC [--set g_KLT=150 ...]     (models/nestml/hh_populations.py)
     python validate_cell.py --model hh_mntb_macica_neuron --pop MNTBC [--set celsius=37 ...]
 Outputs: results/cell_validation/<model>_<pop>[_<overrides>]/ (summary.json, cell.pdf); the LIF of
 the same population is always simulated alongside (--no-lif to skip).
@@ -31,6 +32,7 @@ import numpy as np
 
 from models.BrainstemModel.params import Parameters
 from models.nestml.build_module import load_module
+from models.nestml.hh_populations import PRESETS
 
 DT = 0.01  # ms, as the network (CONFIG.NEST_KERNEL_PARAMS)
 STEP_MIN, STEP_MAX, STEP_D = -100, 800, 25  # pA
@@ -99,7 +101,7 @@ def run_current(nest, model, params, schedule):
     return np.asarray(ev["times"]), np.asarray(ev["V_m"]), np.asarray(sr.get("events")["times"])
 
 
-def characterize(nest, model, params, w_main, conv):
+def characterize(nest, model, params, w_main, conv, steps=None):
     out, traces = {}, {}
     pre = 300.0
     # rest + passive
@@ -116,13 +118,14 @@ def characterize(nest, model, params, w_main, conv):
     traces["passive"] = (t - pre, v)
 
     # f-I
-    steps = np.arange(STEP_MIN, STEP_MAX + 1, STEP_D)
+    lo, hi, d = steps or (STEP_MIN, STEP_MAX, STEP_D)
+    steps = np.arange(lo, hi + 1, d)
     counts, fi_traces = [], {}
     for i in steps:
         t, v, s = run_current(nest, model, params, [(pre, 0), (100, i), (50, 0)])
         n = int(np.sum((s > pre) & (s <= pre + 100)))
         counts.append(n)
-        if i in (100, 200, 400, 800):
+        if i in steps[[len(steps) // 4, len(steps) // 2, 3 * len(steps) // 4, -1]]:
             fi_traces[int(i)] = (t - pre, v)
     counts = np.array(counts)
     sup = np.flatnonzero(counts > 0)
@@ -139,13 +142,23 @@ def characterize(nest, model, params, w_main, conv):
         if len(s):
             w = (t > s[0] - 3) & (t < s[0] + 5)
             tw, vw = t[w], v[w]
-            peak = vw.max()
+            # first spike only (tonic cells fire again inside the window): its peak, the
+            # contiguous stretch above half amplitude around it, and the AHP before the next spike
+            near = np.flatnonzero(np.abs(tw - s[0]) <= 0.3)
+            ip = near[np.argmax(vw[near])]
+            peak = vw[ip]
             base = v[(t > pre - 5) & (t <= pre)].mean()
             half = base + 0.5 * (peak - base)
-            above = tw[vw >= half]
-            dvdt = np.diff(vw) / DT
-            out.update(AP_peak_mV=peak, AP_halfwidth_ms=float(above[-1] - above[0]) if len(above) > 1 else np.nan,
-                       AP_max_dVdt_V_s=float(dvdt.max()), AHP_min_mV=float(vw[tw > tw[np.argmax(vw)]].min()))
+            i0, i1 = ip, ip
+            while i0 > 0 and vw[i0 - 1] >= half:
+                i0 -= 1
+            while i1 < len(vw) - 1 and vw[i1 + 1] >= half:
+                i1 += 1
+            t_next = s[1] - 0.3 if len(s) > 1 else tw[-1] + 1
+            dvdt = np.diff(vw[:ip + 1]) / DT
+            out.update(AP_peak_mV=peak, AP_halfwidth_ms=float(tw[i1] - tw[i0]) if i1 > i0 else np.nan,
+                       AP_max_dVdt_V_s=float(dvdt.max()) if len(dvdt) else np.nan,
+                       AHP_min_mV=float(vw[(tw > tw[ip]) & (tw < t_next)].min()))
             traces["AP"] = (tw - s[0], vw)
 
     # rebound
@@ -216,11 +229,17 @@ def parse_set(items):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--model", required=True)
-    ap.add_argument("--pop", required=True, choices=list(MAIN_INPUT))
+    ap.add_argument("--preset", choices=list(PRESETS), help="population preset (sets --model and --pop)")
+    ap.add_argument("--model")
+    ap.add_argument("--pop", choices=list(MAIN_INPUT))
     ap.add_argument("--set", nargs="*", help="model parameter overrides, e.g. celsius=37 g_K_LT=40")
     ap.add_argument("--no-lif", action="store_true")
     a = ap.parse_args()
+    preset = PRESETS[a.preset] if a.preset else {}
+    if a.preset:
+        a.model, a.pop = preset["model"], a.pop or a.preset
+    if not (a.model and a.pop):
+        ap.error("give --preset, or --model and --pop")
 
     import nest
     nest.set_verbosity("M_ERROR")
@@ -231,16 +250,21 @@ if __name__ == "__main__":
     overrides = parse_set(a.set)
 
     runs = {}
-    hh = {**hh_syn_params(P, a.pop), **overrides}
-    runs[a.model] = characterize(nest, a.model, hh, w_main, conv)
+    hh = {**hh_syn_params(P, a.pop), **preset.get("params", {}), **overrides}
+    steps = preset.get("steps")
+    runs[a.model] = characterize(nest, a.model, hh, w_main, conv, steps)
     if not a.no_lif:
-        runs[f"LIF (iaf_cond_beta, params.py)"] = characterize(nest, "iaf_cond_beta", lif_params(P, a.pop), w_main, conv)
+        runs[f"LIF (iaf_cond_beta, params.py)"] = characterize(nest, "iaf_cond_beta", lif_params(P, a.pop), w_main, conv, steps)
 
     tag = "_".join(f"{k}={v:g}" for k, v in sorted(overrides.items()))
-    out = Path("../results/cell_validation") / ("_".join(x for x in (a.model, a.pop, tag) if x))
+    name = f"preset_{a.preset}" if a.preset else a.model
+    out = Path("../results/cell_validation") / ("_".join(x for x in (name, a.pop, tag) if x))
     out.mkdir(parents=True, exist_ok=True)
     summary = {name: r[0] for name, r in runs.items()}
     summary["_input"] = dict(weight_nS=w_main, convergence=conv, path=w_path)
+    if a.preset:
+        summary["_preset"] = {k: v for k, v in preset.items()}
+        summary["_params"] = hh
     (out / "summary.json").write_text(json.dumps(summary, indent=1, default=float))
     plot(runs, out / "cell.pdf", a.pop)
 
@@ -258,3 +282,9 @@ if __name__ == "__main__":
             f"{'%.2f (lat %.2f, jit %.2f)' % tuple(runs[n][0]['following'][rate][x] for x in ('frac', 'latency_ms', 'jitter_ms')):>30s}"
             for n in runs))
     print(f"\ninput: {conv} x {w_main} nS ({w_path}); outputs: {out}")
+    if a.preset:
+        print("\ntargets (value, sd, source)  ->  model")
+        for k, (val, sd, src) in preset["targets"].items():
+            got = runs[a.model][0].get(k, "-")
+            got = f"{got:.3g}" if isinstance(got, float) else got
+            print(f"  {k:16s} {val!s:>10} {'' if sd is None else '± %s' % sd:>8}  {src}  ->  {got}")
