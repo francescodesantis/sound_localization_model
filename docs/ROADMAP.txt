@@ -1,5 +1,5 @@
 SOUND LOCALIZATION MODEL: RESEARCH ROADMAP
-(short version, 2026-11-01, schedule added 2026-11-30, phases restructured 2026-12-01;
+(short version, 2026-11-01, schedule added 2026-11-30, phases restructured and W1 replanned 2026-12-01;
 the detailed version is in git history, commit 1798176)
 
 Goal: understand how the IC codes the angle, level and frequency of a single
@@ -21,6 +21,8 @@ LIF -> HH point (membrane dynamics), HH point -> multicompartment (morphology, d
   SBC/GBC/LNTB/MSO/LSO = Rothman & Manis 2003 variants. Reuses the LIF wiring,
   synaptic weights retuned to the same targets. Cells validated alone first
   (simulate/validate_cell.py), then in the network.
+  Weak spots: MSO = R&M kinetics with Khurana 2011 conductances (port Khurana's own
+  KLT/Ih kinetics if MSO fails rate-ITD); LNTB = no published HH model (placeholder).
 - HH multicompartment network (reconstruction/): the colleague's NEURON network,
   population-specific currents (some models from the literature, some written by the
   colleague) and morphology; spikes passed between stages as GDF files from the
@@ -29,6 +31,9 @@ Roles:
 - Encoding and decoding results (phases 1-3) run on ONE point-neuron network: the
   better of LIF and HH point, chosen on cell validation plus the monaural protocol
   (same targets for both). Default is LIF if the HH point network is not ready.
+  Fair comparison: both networks share one network builder (cell model swapped,
+  wiring identical), run the same protocol and seeds, and both have their monaural
+  weights (ANF->SBC, ANF->GBC, GBC->MNTB, GBC->LNTB) tuned to the targets.
 - ABR reconstruction always uses the multicompartment network.
 -> all three networks run; point-neuron network chosen
 
@@ -82,15 +87,21 @@ Format: main work | cluster in parallel | reading | milestone
 W0  Fri 27-Sun 29 Nov  [late: folded into W1 Mon-Tue]
     Infrastructure: longer tones, spike caching, metrics pipeline.
     Ask the colleague for a firm NEURON PR date
-    | - | Ashida 2026 (reread); Rothman & Manis 2003
+    | - | Ashida 2026 (Trends Hear, reread); Rothman & Manis 2003
     | pipeline runs with caching
-W1  30 Nov-6 Dec   SBC/GBC/MNTB/LNTB tuning (LIF); fit ABR wave I-III delays;
-    NEURON PR merged (30 Nov); HH point cells for all populations validated;
-    shared parameters for the three networks; HH point network wiring started
-    | baseline monaural runs | Grothe, Pecka & McAlpine 2010 (Physiol Rev)
-    | monaural metrics in range
-W2  7-13 Dec       monaural sensitivity and fixes; HH point network on the monaural
-    protocol vs LIF; choose the point-neuron network (Thu 10 Dec); start LSO rate-ILD Thu
+W1  30 Nov-6 Dec   done Mon-Tue: infrastructure, NEURON PR merged (30 Nov), independent
+    ear noise, monaural targets, HH point cells validated, shared parameters, LNTB LIF
+    tuned (Roberts 2014). Rest: one network builder with swappable cell models, HH point
+    network built (Tue-Wed); --network switch in the spike-cache driver; HH monaural
+    weights first pass (Thu); SBC/GBC/MNTB/LNTB tuning on BOTH networks; fit ABR
+    wave I-III delays (Fri)
+    | full monaural protocol for both networks, submitted Thu 3 Dec evening (if HH not
+      ready, submit LIF alone and add HH at the weekend)
+    | Ashida 2026 (Trends Hear: bushy calibration); Ashida et al. 2019 (GBC population);
+      Wang et al. 2026 (PLoS Biol: GBC input variation)
+    | monaural metrics in range on LIF; HH point on the protocol; LIF vs HH note (Sun 6 Dec)
+W2  7-13 Dec       monaural sensitivity and fixes; compare LIF vs HH point on the
+    monaural protocol; choose the point-neuron network (Thu 10 Dec); start LSO rate-ILD Thu
     (criterion: LIF SBC cannot meet spont + driven rate + VS together, spont ~0 at 12 nS,
     kept as a known limitation; check whether the HH point SBC with KLT does)
     | monaural sensitivity | Beiderbeck 2018; Ashida et al. 2024; Joris & Yin 1995;
@@ -98,7 +109,7 @@ W2  7-13 Dec       monaural sensitivity and fixes; HH point network on the monau
     | PHASE 0 DONE: point-neuron network chosen (Thu 10 Dec); FREEZE MONAURAL (Fri 11 Dec)
 W3  14-20 Dec      LSO click rate-ITD with dt sweeps; MSO rate-ITD; LSO post-inhibitory
     facilitation check (LIF vs HH point cells)
-    | ILD50/ITD sweeps | Brand 2002; Pecka 2008; Tollin & Yin 2002; Stange-Marten 2017
+    | ILD50/ITD sweeps | Grothe, Pecka & McAlpine 2010 (Physiol Rev); Brand 2002; Pecka 2008; Tollin & Yin 2002; Stange-Marten 2017
 W4  21-27 Dec      GABA_B in MSO, input level adaptation; SOC sensitivity;
     generate CI ANF spikes locally (MATLAB) and copy them to the cluster cache;
     pilot batch ~23 Dec
