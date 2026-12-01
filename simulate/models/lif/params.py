@@ -1,5 +1,15 @@
+"""
+Parameters of the LIF point network.
+
+The wiring and synaptic-kinetics groups (POP_NUM, POP_CONV, SYN_DELAYS, EXC_REV, INH_REV,
+TAUS_{EX,IN}_{RISE,DECAY}) are defined once in models/shared_params.py, shared with the point-HH
+and multicompartment networks; Parameters embeds them under the same names, so p.POP_CONV,
+per-instance overrides and pickled results work as before. Defined here: the LIF-specific groups
+(SYN_WEIGHTS, membrane constants, CONFIG) and the cochlea settings.
+"""
 from dataclasses import dataclass, field
-from utils.cochlea_utils import ITD_REMOVAL_STRAT, NUM_CF, NUM_ANF_PER_HC
+from utils.cochlea_utils import ITD_REMOVAL_STRAT
+from .. import shared_params as shared
 
 @dataclass
 class Parameters:
@@ -66,30 +76,11 @@ class Parameters:
 
     # 1. --- Network Parameters  -----------------
 
-    n_ANFs: int = NUM_CF * NUM_ANF_PER_HC  # Total ANFs in model
-    @dataclass
-    class POP_NUM:
-        n_SBCs: int = 28000
-        n_GBCs: int = 3600
-        n_MNTBCs: int = 3600
-        n_LNTBCs: int = 3600
-        n_LSOs: int = 5600
-        n_MSOs: int = 15500
-        n_SPNs: int = 3600
-    
-    @dataclass
-    class POP_CONV:
-        ANFs2SBCs: int = 3
-        ANFs2GBCs: int = 20
-        GBCs2MNTBCs: int = 1
-        GBCs2LNTBCs: int = 1 
-        SBCs2LSOs: int = 40
-        MNTBCs2LSOs: int = 8
-        SBCs2MSOs: int = 3
-        MNTBCs2MSOs: int = 3    
-        LNTBCs2MSOs: int = 1
-        MNTBCs2SPNs: int = 4  
-
+    # Wiring: shared with the other networks (models/shared_params.py)
+    n_ANFs: int = shared.N_ANFS  # Total ANFs in model
+    POP_NUM = shared.POP_NUM
+    POP_CONV = shared.POP_CONV
+    SYN_DELAYS = shared.SYN_DELAYS
 
     # 2. --- Synaptic Parameters  -----------------
     # ------------------------------------------------------------
@@ -110,24 +101,6 @@ class Parameters:
         LNTBCs2MSO: float = 0.0 
         #
         MNTBCs2SPN: float = -40.0 
-
-    @dataclass
-    class SYN_DELAYS:
-        ANFs2SBCs: float = 0.5
-        ANFs2GBCs: float = 0.5
-        #
-        GBCs2MNTBCs: float = 0.5
-        GBCs2LNTBCs: float = 0.5
-        #
-        SBCs2LSO: float = 2.0
-        MNTBCs2LSO: float = 0.78#1.28 #
-        #
-        SBCs2MSOipsi: float = 2.0
-        SBCs2MSOcontra: float = 2.0
-        LNTBCs2MSO: float = 0.465 
-        MNTBCs2MSO: float = 0.78#1.28
-        #
-        MNTBCs2SPN: float = 1.0 #0.11 integration time at MNTB/LNTB
 
     # 3. --- Neuronal Parameters  -----------------
     # ------------------------------------------------------------
@@ -210,77 +183,13 @@ class Parameters:
         LSO: float = 0.6 
         SPN: float = 0.6   
 
-    # ------------------------------------------------------------
-    # ---  Excitatory reversal potentials (mV) --------------------------
-    # ------------------------------------------------------------
-    @dataclass
-    class EXC_REV:
-        SBC: float = 0 
-        GBC: float = 0
-        LNTBC: float = 0   
-        MNTBC: float = 0
-        LSO: float = 0
-        MSO: float = 0
-        SPN: float = 0
-
-    # ------------------------------------------------------------
-    # --- Synaptic time constants (ms) ----------------------------
-    # ------------------------------------------------------------
-    @dataclass
-    class TAUS_EX_RISE:
-        SBC: float = 0.2       
-        GBC: float = 0.2       
-        LNTBC: float = 0.25     
-        MNTBC: float = 0.1  
-        LSO: float = 0.2    
-        MSO: float = 0.2
-        SPN: float = 0.5        
-    # ------------------------------------------------------------ 
-    @dataclass
-    class TAUS_EX_DECAY:
-        SBC: float = 0.5       
-        GBC: float = 0.5       
-        LNTBC: float = 3.8     
-        MNTBC: float = 0.17    
-        LSO: float = 0.5#1
-        MSO: float = 0.5
-        SPN: float = 1.0
-    
-    # ------------------------------------------------------------
-    # ---  Inhibitory reversal potentials (mV) --------------------------
-    # ------------------------------------------------------------
-    @dataclass
-    class INH_REV:
-        SBC: float = -75.0 
-        GBC: float = -75.0
-        LNTBC: float = -75.0   
-        MNTBC: float = -75.0
-        LSO: float = -90
-        MSO: float = -70.0
-        SPN: float = -20.0
-
-    # ------------------------------------------------------------
-    # --- Synaptic time constants (ms) ----------------------------
-    # ------------------------------------------------------------
-    @dataclass
-    class TAUS_IN_RISE:
-        SBC: float = 2.0   
-        GBC: float = 2.0      
-        LNTBC: float = 2.0   
-        MNTBC: float = 2.0   
-        LSO: float = 0.2   
-        MSO: float = 0.2       
-        SPN: float = 0.15  
-    # ------------------------------------------------------------  
-    @dataclass
-    class TAUS_IN_DECAY:
-        SBC: float = 2.0       
-        GBC: float = 2.0       
-        LNTBC: float = 2.0
-        MNTBC: float = 2.0      
-        LSO: float = 0.5 #1.76
-        MSO: float = 0.5 #1.76
-        SPN: float = 0.7  
+    # --- Synaptic kinetics: shared with the other networks (models/shared_params.py) ---
+    EXC_REV = shared.EXC_REV
+    INH_REV = shared.INH_REV
+    TAUS_EX_RISE = shared.TAUS_EX_RISE
+    TAUS_EX_DECAY = shared.TAUS_EX_DECAY
+    TAUS_IN_RISE = shared.TAUS_IN_RISE
+    TAUS_IN_DECAY = shared.TAUS_IN_DECAY
     # ------------------------------------------------------------   
 
 

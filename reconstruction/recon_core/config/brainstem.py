@@ -1,6 +1,10 @@
 """
 Live bridge to the NEST network definition (simulate/models/lif/params.py).
 
+The LIF Parameters embeds the groups shared by all three networks (simulate/models/
+shared_params.py: population sizes, convergences, delays, synaptic reversal potentials and time
+constants) and adds the LIF-specific ones read here (SYN_WEIGHTS, E_L).
+
 params.py imports `utils.cochlea_utils`, so simulate/ itself goes on sys.path;
 the import pulls in brian2, so the instance is built once and cached.
 simulate/ is read-only from here.

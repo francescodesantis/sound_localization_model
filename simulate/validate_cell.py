@@ -31,8 +31,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from models.lif.params import Parameters
+from models.shared_params import SharedParameters
 from models.hh_point.build_module import load_module
-from models.hh_point.hh_populations import PRESETS
+from models.hh_point.hh_populations import PRESETS, SYN_WEIGHTS as HH_SYN_WEIGHTS
 
 DT = 0.01  # ms, as the network (CONFIG.NEST_KERNEL_PARAMS)
 STEP_MIN, STEP_MAX, STEP_D = -100, 800, 25  # pA
@@ -64,7 +65,8 @@ def lif_params(P, pop):
 
 
 def hh_syn_params(P, pop):
-    """Synaptic parameters of a NESTML HH model (iaf_cond_beta-like names), from params.py.
+    """Synaptic parameters of a NESTML HH model (iaf_cond_beta-like names), from the shared
+    synaptic kinetics (models/shared_params.py).
     Equal rise and decay times (the alpha-function limit, handled by iaf_cond_beta) divide by zero
     in the NESTML beta normalisation: the rise time is then shortened by 0.1 %, numerically the
     same alpha function."""
@@ -244,15 +246,18 @@ if __name__ == "__main__":
     import nest
     nest.set_verbosity("M_ERROR")
     load_module(nest)
-    P = Parameters()
+    P = Parameters()           # LIF network (its cells and weights)
+    S = SharedParameters()     # wiring and synaptic kinetics, shared by all networks
     w_path, c_path = MAIN_INPUT[a.pop]
-    w_main, conv = getattr(P.SYN_WEIGHTS, w_path), getattr(P.POP_CONV, c_path)
+    conv = getattr(S.POP_CONV, c_path)
+    w_main = getattr(P.SYN_WEIGHTS, w_path)    # LIF weight
+    w_hh = HH_SYN_WEIGHTS[w_path]              # point-HH weight (hh_populations.SYN_WEIGHTS)
     overrides = parse_set(a.set)
 
     runs = {}
-    hh = {**hh_syn_params(P, a.pop), **preset.get("params", {}), **overrides}
+    hh = {**hh_syn_params(S, a.pop), **preset.get("params", {}), **overrides}
     steps = preset.get("steps")
-    runs[a.model] = characterize(nest, a.model, hh, w_main, conv, steps)
+    runs[a.model] = characterize(nest, a.model, hh, w_hh, conv, steps)
     if not a.no_lif:
         runs[f"LIF (iaf_cond_beta, params.py)"] = characterize(nest, "iaf_cond_beta", lif_params(P, a.pop), w_main, conv, steps)
 
@@ -261,7 +266,7 @@ if __name__ == "__main__":
     out = Path("../results/cell_validation") / ("_".join(x for x in (name, a.pop, tag) if x))
     out.mkdir(parents=True, exist_ok=True)
     summary = {name: r[0] for name, r in runs.items()}
-    summary["_input"] = dict(weight_nS=w_main, convergence=conv, path=w_path)
+    summary["_input"] = dict(weight_nS_hh=w_hh, weight_nS_lif=w_main, convergence=conv, path=w_path)
     if a.preset:
         summary["_preset"] = {k: v for k, v in preset.items()}
         summary["_params"] = hh
@@ -281,7 +286,7 @@ if __name__ == "__main__":
         print(f"follow {rate:4d} Hz       " + "".join(
             f"{'%.2f (lat %.2f, jit %.2f)' % tuple(runs[n][0]['following'][rate][x] for x in ('frac', 'latency_ms', 'jitter_ms')):>30s}"
             for n in runs))
-    print(f"\ninput: {conv} x {w_main} nS ({w_path}); outputs: {out}")
+    print(f"\ninput: {conv} x ({w_hh} nS HH, {w_main} nS LIF) ({w_path}); outputs: {out}")
     if a.preset:
         print("\ntargets (value, sd, source)  ->  model")
         for k, (val, sd, src) in preset["targets"].items():
