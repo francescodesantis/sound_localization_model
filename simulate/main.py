@@ -80,6 +80,7 @@ if __name__ == "__main__":
 
     # CONFIGURATION
     MODE = "artificial_itd"  # options: "angle", "artificial_itd", "artificial_ild"
+    SHARED_EAR_NOISE = False  # True reproduces the LIF paper results (ears shared the ANF noise)
     we = 5
     wi = 0
     d = 0.78
@@ -128,6 +129,7 @@ if __name__ == "__main__":
         rng = 42 + seed
         p = params(f"d{d}_seed{seed}_multimeters_newitds")
         p.cochlea[ZI_COC_KEY]["rng_seed"] = rng
+        p.cochlea[ZI_COC_KEY]["shared_ear_noise"] = SHARED_EAR_NOISE
         p.CONFIG.NEST_KERNEL_PARAMS["rng_seed"] = rng
         p.SYN_WEIGHTS.SBCs2LSO = we
         p.SYN_WEIGHTS.MNTBCs2LSO = wi
