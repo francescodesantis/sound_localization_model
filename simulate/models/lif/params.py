@@ -59,6 +59,9 @@ class Parameters:
                         "ffGn": False
                     },
                     "rng_seed": 42,
+                    # True = both ears share the spike-generator noise (pre-2026-11-30 behaviour,
+                    # used for the LIF paper results); False = independent noise per ear
+                    "shared_ear_noise": False,
                     "omni_noise_level": 0,
                 },
                 "CI": {
