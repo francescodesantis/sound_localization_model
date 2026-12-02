@@ -97,6 +97,8 @@ On Linux the cochlea must run before `import nest`; `main_linux.py` and `main_sp
 
 `scripts/spike_cache/submit.sh <protocol> [run_chunk_size] [prefetch_chunk_size]` submits a prefetch array (cochlea only) and then the run array. `scripts/env.sh` holds the module and conda setup for CINECA Leonardo; adapt it to your cluster.
 
-## Figures
+## Figures and data
 
 Run `plot/paper_plots.ipynb` from `plot/` to reproduce the paper figures from the `.pic` results.
+
+The simulation results (`.pic` files, about 100 MB each) are not included in this repository. They can be regenerated with the scripts above (set `SHARED_EAR_NOISE = True` to reproduce the published results), or provided by the authors on request.
