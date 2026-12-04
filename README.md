@@ -38,8 +38,9 @@ simulate/            Stages 1–2: stimuli, cochlear models, NEST brainstem netw
     SpikingModel.py      base class
     lif/                 LIF point network (BrainstemModel.py, BrainstemModel_SPN.py) and
                          parameter sets (params.py, paper_params.py, params_ataxia.py)
-    hh_point/            point-HH cells in NESTML (hh_rm03, hh_mntb_macica[_q10]), their
-                         per-population parameters (hh_populations.py) and module build
+    hh_point/            point-HH network: NESTML cells (hh_rm03, hh_mntb_macica[_q10]) in the
+                         LIF wiring (BrainstemModel.py, params.py), per-population parameters
+                         (hh_populations.py) and module build
     BrainstemModel/      alias of lif/ so results pickled before the move still load
                          (the multicompartment HH network is in reconstruction/)
   utils/               stimuli, HRTF handling, ANF caching, paths, logging,

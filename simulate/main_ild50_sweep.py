@@ -66,9 +66,9 @@ def _set(p, path, value):
     setattr(getattr(p, group), attr, value)
 
 
-def effective_overrides(overrides):
+def effective_overrides(overrides, params_cls=params):
     """Drop overrides equal to the params.py default and round floats (stable names)."""
-    p = params()
+    p = params_cls()
     eff = {}
     for path, v in sorted(overrides.items()):
         v = round(float(v), 6)

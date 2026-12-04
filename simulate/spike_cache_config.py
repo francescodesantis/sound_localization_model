@@ -80,3 +80,10 @@ PROTOCOLS = {
         "save": MONAURAL_SAVE,
     },
 }
+
+# ---------------------------------------------------------------------------------------------
+# Point-HH network (models/hh_point/): the same protocols on the HH cells, for the LIF vs point-HH
+# comparison that chooses the point-neuron network (roadmap phase 0). "network" defaults to "lif".
+# ---------------------------------------------------------------------------------------------
+for _name in ("monaural", "monaural_smoke"):
+    PROTOCOLS[f"{_name}_hh"] = {**PROTOCOLS[_name], "network": "hh_point"}

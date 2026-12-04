@@ -114,7 +114,8 @@ PRESETS = {
 
 # Synaptic weights of the point-HH network (peak conductance per synapse, nS; inhibitory
 # negative), same pathway names as the LIF SYN_WEIGHTS. Wiring and synaptic kinetics are shared
-# (models/shared_params.py); weights are not, because they are tuned to the cell model. Starting
+# (models/shared_params.py); weights are not, because they are tuned to the cell model. The
+# network reads them through params.Parameters (p.SYN_WEIGHTS, overridable per run). Starting
 # point: a copy of the LIF weights (2026-12-02), not yet retuned for the HH cells (with them MSO
 # does not follow its input and LNTB only partly).
 SYN_WEIGHTS = dict(
