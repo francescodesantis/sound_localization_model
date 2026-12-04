@@ -16,7 +16,8 @@ LIF -> HH point (membrane dynamics), HH point -> multicompartment (morphology, d
 - LIF point network (simulate/models/lif/): exists. Parameters almost completely tuned
   to literature values from mouse/gerbil neurons recorded in vitro, so no temperature
   or species correction.
-- HH point network (simulate/models/hh_point/): cells exist, network does not yet.
+- HH point network (simulate/models/hh_point/): cells validated; network built (1 Dec),
+  same builder as LIF with the cells swapped; weights not tuned yet.
   Literature models adapted to 37 °C (per-channel Q10): MNTB = Macica Kv3.1,
   SBC/GBC/LNTB/MSO/LSO = Rothman & Manis 2003 variants. Reuses the LIF wiring,
   synaptic weights retuned to the same targets. Cells validated alone first
@@ -91,8 +92,9 @@ W0  Fri 27-Sun 29 Nov  [late: folded into W1 Mon-Tue]
     | pipeline runs with caching
 W1  30 Nov-6 Dec   done Mon-Tue: infrastructure, NEURON PR merged (30 Nov), independent
     ear noise, monaural targets, HH point cells validated, shared parameters, LNTB LIF
-    tuned (Roberts 2014). Rest: one network builder with swappable cell models, HH point
-    network built (Tue-Wed); --network switch in the spike-cache driver; HH monaural
+    tuned (Roberts 2014), one network builder with swappable cell models, HH point network
+    built and run on the smoke protocol, network switch in the spike-cache driver (Tue).
+    Rest: HH monaural
     weights first pass (Thu); SBC/GBC/MNTB/LNTB tuning on BOTH networks; fit ABR
     wave I-III delays (Fri)
     | full monaural protocol for both networks, submitted Thu 3 Dec evening (if HH not
