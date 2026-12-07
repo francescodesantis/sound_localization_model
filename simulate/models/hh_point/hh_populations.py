@@ -120,7 +120,7 @@ PRESETS = {
 # does not follow its input and LNTB only partly).
 SYN_WEIGHTS = dict(
     ANFs2SBCs=12.0, ANFs2GBCs=5.0,
-    GBCs2LNTBCs=5.0, GBCs2MNTBCs=30.0,
+    GBCs2LNTBCs=80.0, GBCs2MNTBCs=30.0,  # LNTB: as the LIF value since 2026-12-07 (was the old LIF 5.0)
     SBCs2LSO=5.0, MNTBCs2LSO=-80.0,
     SBCs2MSO=6.0, MNTBCs2MSO=-8.0, LNTBCs2MSO=0.0,
     MNTBCs2SPN=-40.0,

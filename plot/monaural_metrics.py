@@ -3,7 +3,9 @@ Monaural tuning metrics (roadmap step 1) from the spike cache (simulate/main_spi
 
 For each tone (frequency f, level L) and population, the neurons with CF within --oct octaves of f
 are pooled (ANF: high-SR fibres only, as the reference for the bushy cells). Per (pop, f, L):
-  spont        spontaneous rate in the pre-stimulus silence [sp/s] (first SPONT_SKIP_MS skipped)
+  spont        spontaneous rate [sp/s]: on the mirror population of the other side (driven only by the
+               silent ear) over the whole simulation, if saved; else in the pre-stimulus silence
+               (spont_pre, always reported; first SPONT_SKIP_MS skipped in both)
   rate         mean rate over the whole tone [sp/s]; rate_sust over its sustained part
   onset_ratio  onset peak / sustained rate, on the latency-aligned PSTH (below)
   notch        1 - (minimum just after the onset peak) / sustained rate; notch_width: time below
@@ -51,6 +53,10 @@ CFMIN_HZ, CFMAX_HZ, NUM_CF, ANF_PER_HC = 125.0, 20000.0, 3500, 10
 HSR = np.arange(6)
 
 POPS = [("L", "parrot_ANF"), ("L", "SBC"), ("L", "GBC"), ("R", "MNTBC"), ("L", "LNTBC")]
+# The same population on the other side is driven only by the silent right ear: when it was saved,
+# the spontaneous rate is measured on it over the whole simulation (from SPONT_SKIP_MS), not only
+# in the pre-stimulus silence.
+MIRROR = {"L": "R", "R": "L"}
 LABEL = {"parrot_ANF": "ANF (HSR)", "SBC": "SBC", "GBC": "GBC", "MNTBC": "MNTB", "LNTBC": "LNTB"}
 
 HALF_OCT = 0.05
@@ -228,6 +234,7 @@ def tone_metrics(run, side, pop, half_oct):
     edges = np.arange(0, total + PSTH_BIN_MS, PSTH_BIN_MS)
     hist = np.zeros(len(edges) - 1)
     n_spont = n_on = n_sust = 0
+    n_mirror, mirror_ms = 0, 0.0
     fsl = []  # [seed][neuron]
     per_neuron_sust = None
     cvs, cvs_dt = [], []
@@ -243,6 +250,13 @@ def tone_metrics(run, side, pop, half_oct):
         t, k = spikes_of(d, side, pop, idx)
         hist += np.histogram(t, edges)[0]
         n_spont += np.sum((t >= SPONT_SKIP_MS) & (t < pre))
+        mkey = f"{MIRROR[side]}_{pop}"
+        if mkey in d and mirror_ms >= 0:
+            tm, _ = spikes_of(d, MIRROR[side], pop, idx)
+            n_mirror += np.sum(tm >= SPONT_SKIP_MS)
+            mirror_ms += d["sim_time_ms"] - SPONT_SKIP_MS
+        else:
+            mirror_ms = -1.0  # not saved in every seed: use the pre-stimulus window
         on_mask = (t >= t0) & (t < t_end)
         n_on += on_mask.sum()
         sm = (t >= t0 + SUST_START_MS) & (t < t_end)
@@ -267,7 +281,11 @@ def tone_metrics(run, side, pop, half_oct):
 
     norm = n_sel * n_seeds
     psth = hist / norm / (PSTH_BIN_MS * 1e-3)
-    spont = n_spont / norm / ((pre - SPONT_SKIP_MS) * 1e-3)
+    spont_pre = n_spont / norm / ((pre - SPONT_SKIP_MS) * 1e-3)
+    if mirror_ms > 0:
+        spont, spont_src = n_mirror / n_sel / (mirror_ms * 1e-3), "silent_side"
+    else:
+        spont, spont_src = spont_pre, "pre_stimulus"
     rate = n_on / norm / (on * 1e-3)
     sust = n_sust / norm / ((on - SUST_START_MS) * 1e-3)
 
@@ -310,7 +328,7 @@ def tone_metrics(run, side, pop, half_oct):
     cf = neuron_cf(pop, d[f"{side}_{pop}"][2])[idx]
     return dict(pop=pop, side=side, freq_hz=f, level_db=s["level_db"], left_level_measured=d["left_level"],
                 n_neurons=n_sel, cf_lo=cf.min(), cf_hi=cf.max(), n_seeds=n_seeds,
-                spont=spont, rate=rate, rate_sust=sust, **shape, fsl=fsl_med, fsl_sd=fsl_sd,
+                spont=spont, spont_pre=spont_pre, spont_src=spont_src, rate=rate, rate_sust=sust, **shape, fsl=fsl_med, fsl_sd=fsl_sd,
                 vs=vs, vs_frac_sig=np.mean(sig) if sig else np.nan, cv=np.median(cvs) if cvs else np.nan,
                 cv_dt=np.median(cvs_dt) if cvs_dt else np.nan,
                 _psth=(centers - t0, psth), _psth_aligned=(a_edges[:-1] + CLASS_BIN_MS / 2, a_psth))

@@ -52,8 +52,12 @@ VS_LEVEL = 60
 CLICK_LEVELS = (60, 80, 100)
 
 # Populations that respond to the left ear alone: ipsilateral ANF/SBC/GBC/LNTB and the
-# contralateral MNTB (driven by the left GBCs through the calyx of Held).
-MONAURAL_SAVE = {"L": ["parrot_ANF", "SBC", "GBC", "LNTBC"], "R": ["MNTBC"]}
+# contralateral MNTB (driven by the left GBCs through the calyx of Held). Their mirror images
+# (right ANF/SBC/GBC/LNTB, left MNTB) are driven only by the silent right ear, so they fire
+# spontaneously for the whole simulation: monaural_metrics measures the spontaneous rate on them
+# (~145 ms per trial instead of the 15 ms of pre-stimulus silence).
+_MONO_POPS = ["parrot_ANF", "SBC", "GBC", "LNTBC", "MNTBC"]
+MONAURAL_SAVE = {"L": _MONO_POPS, "R": _MONO_POPS}
 
 PROTOCOLS = {
     "monaural": {
