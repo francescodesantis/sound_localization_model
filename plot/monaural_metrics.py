@@ -5,18 +5,27 @@ For each tone (frequency f, level L) and population, the neurons with CF within 
 are pooled (ANF: high-SR fibres only, as the reference for the bushy cells). Per (pop, f, L):
   spont        spontaneous rate in the pre-stimulus silence [sp/s] (first SPONT_SKIP_MS skipped)
   rate         mean rate over the whole tone [sp/s]; rate_sust over its sustained part
-  onset_ratio  PSTH onset peak / sustained rate
-  notch        1 - (PSTH minimum just after the onset peak) / sustained rate (Pri-N: deep notch)
-  psth_class   heuristic label from onset_ratio and notch (check the PSTH figure)
+  onset_ratio  onset peak / sustained rate, on the latency-aligned PSTH (below)
+  notch        1 - (minimum just after the onset peak) / sustained rate; notch_width: time below
+               90 % of the sustained rate [ms]; peak2_ratio: second peak / onset peak
+  psth_class   class of the latency-aligned PSTH (psth_shape(); check the PSTH figure)
+               Each neuron's spikes (seeds = trials of one unit) are shifted by that neuron's median
+               first-spike latency, so the latency spread across the CF window does not fill in
+               the notch. The latency of each seed is taken from the other seeds (leave-one-out):
+               aligning a trial on its own first spike would create a refractory notch. With
+               fewer than 3 seeds the PSTH is not aligned.
   fsl, fsl_sd  first-spike latency after tone onset: median over (neuron, seed), and the jitter
                (SD across seeds, median over neurons; NaN with < 3 seeds)
   vs           vector strength at f on the sustained part: per neuron (seeds pooled), averaged over
                neurons weighted by spike count; vs_frac_sig = fraction of neurons with Rayleigh p < 0.001
   cv           ISI coefficient of variation on the sustained part (per neuron and seed, median)
+  cv_dt        dead-time corrected CV' = SD / (mean - CV_DEAD_MS) (Rothman et al. 1993; the
+               GBC range 0.65-0.95 is in CV', Ashida et al. 2019)
 Rate-level per (pop, f): threshold (rate > spont + 10 % of the driven range), dynamic range
 (10-90 %), maximum rate. Clicks: population PSTH (all CFs) onset latency (half-way from spont to peak), peak latency and first-spike latency
 per CF band, relative to the click; differences between populations give the stage delays to
-compare with the ABR I-III interpeak interval.
+compare with the ABR I-III interpeak interval (parrot_ANF spikes are at the spiral ganglion, so
+SBC/GBC - parrot_ANF includes the 1.85 ms ANF->CN delay).
 
 Usage (run from plot/):
     python monaural_metrics.py <config_dir> [--oct 0.05] [--out <dir>] [--ref-level 60]
@@ -48,6 +57,19 @@ HALF_OCT = 0.05
 SPONT_SKIP_MS = 5.0  # neurons start at rest: skip the start of the pre-stimulus window
 SUST_START_MS = 15.0  # sustained part starts this long after tone onset
 PSTH_BIN_MS = 0.2
+# PSTH classification (Ashida et al. 2019, Methods "PSTH shapes"): 0.1 ms bins, 5-point
+# triangular smoothing, criteria P1-P4 (see psth_shape)
+CLASS_BIN_MS = 0.1
+NOTCH_LEVEL = 0.9  # P1: notch below 90 % of the sustained rate
+NOTCH_WIDTH_MS = (0.15, 1.5)  # P2: width at 90 % of the sustained rate
+PEAK2_MAX = 0.5  # P3: second peak below half the onset peak
+NOTCH2_MAX_MS = 0.85  # P4: second notch absent or shorter than this
+ONSET_MIN_RATIO = 1.3  # below this onset/sustained ratio: no onset peak (not from the literature)
+# Onset-L: notch shape but low sustained rate; 100 sp/s (Blackburn & Sachs 1989, Rhode 2008) or
+# 150 sp/s (Rothman et al. 1993, adopted by Ashida et al. 2019)
+ONSET_L_MAX_SUST = 150.0
+NOTCH_NOISE_SE = 2.0
+CV_DEAD_MS = 0.5  # dead time of CV' (Rothman et al. 1993; Ashida et al. 2019)
 CLICK_BIN_MS = 0.05
 RAYLEIGH_P = 1e-3
 # Below this frequency the PSTH is modulated at the stimulus period (phase locking), which looks
@@ -120,16 +142,82 @@ def vector_strength(t_ms, f):
     return r, p
 
 
-def psth_class(onset_ratio, notch):
-    if not np.isfinite(onset_ratio):
-        return "none"
-    if onset_ratio < 1.3:
-        return "sustained/flat"
-    if np.isfinite(notch) and notch > 0.5:
-        return "Pri-N"
-    if onset_ratio > 8:
-        return "onset-like"
-    return "Pri"
+def _runs_below(x, thr):
+    """(start, stop) index pairs of the runs where x < thr."""
+    b = np.concatenate([[False], x < thr, [False]]).astype(int)
+    d = np.diff(b)
+    return list(zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1)))
+
+
+def psth_shape(t, psth, sust, f, n_trials):
+    """Onset peak, notch and class of a (latency-aligned) PSTH; t from tone onset [ms].
+
+    Classes: none (no sustained rate), PHL (below NOTCH_MIN_FREQ: phase locking modulates the PSTH,
+    no shape class), sustained/flat (no onset peak), Pri (onset peak, no notch below 90 % of the
+    sustained rate), Pri-N (Ashida et al. 2019 criteria P1-P4), Onset-L (Pri-N shape with sustained
+    rate < ONSET_L_MAX_SUST), dip (notch longer than NOTCH_WIDTH_MS[1], or long second notch),
+    chopper-like (second peak >= half the first), undetermined (too few spikes to resolve a notch:
+    even an empty bin would be within noise).
+    n_trials (neurons x seeds) sets the Poisson noise of the PSTH: a run below 90 % of the
+    sustained rate counts as a notch only if its minimum is also NOTCH_NOISE_SE standard errors
+    below the sustained rate, so noise in the sustained part is not taken for a notch."""
+    out = dict(onset_peak=np.nan, t_peak=np.nan, onset_ratio=np.nan, notch=np.nan, notch_width=np.nan,
+               peak2_ratio=np.nan, psth_class="none")
+    if not sust > 0:
+        return out
+    k = np.array([1, 2, 3, 2, 1], float)
+    sm = np.convolve(psth, k / k.sum(), mode="same")
+    ow = (t >= 0) & (t < 15)
+    if not ow.any():
+        return out
+    ipk = np.flatnonzero(ow)[np.argmax(sm[ow])]
+    peak = sm[ipk]
+    out.update(onset_peak=peak, t_peak=t[ipk], onset_ratio=peak / sust)
+    if f < NOTCH_MIN_FREQ:
+        out["psth_class"] = "PHL"
+        return out
+    if peak / sust < ONSET_MIN_RATIO:
+        out["psth_class"] = "sustained/flat"
+        return out
+    dt = t[1] - t[0]
+    after = (t > t[ipk]) & (t < t[ipk] + 10)
+    seg, ts = sm[after], t[after]
+    out["notch"] = 1 - seg[ts < t[ipk] + 3].min() / sust
+    lam = sust * n_trials * dt * 1e-3  # expected spikes per bin at the sustained rate
+    se = sust * np.sqrt((k ** 2).sum() / k.sum() ** 2 / lam) if lam > 0 else np.inf
+    deep = min(NOTCH_LEVEL * sust, sust - NOTCH_NOISE_SE * se)
+
+    def notches(x):
+        return [(a, b) for a, b in _runs_below(x, NOTCH_LEVEL * sust) if x[a:b].min() < deep]
+
+    if deep <= 0:
+        out["psth_class"] = "undetermined"
+        return out
+    runs = notches(seg)
+    # first notch: a run below 90 % of sustained starting within 3 ms of the peak (P1)
+    runs = [(a, b) for a, b in runs if ts[a] < t[ipk] + 3]
+    if not runs:
+        out["psth_class"] = "Pri"
+        return out
+    a1, b1 = runs[0]
+    width = (b1 - a1) * dt
+    out["notch_width"] = width
+    rest = seg[b1:]
+    later = notches(rest)
+    i2_end = later[0][0] if later else len(rest)
+    peak2 = rest[:i2_end].max() if i2_end > 0 else np.nan
+    out["peak2_ratio"] = peak2 / peak
+    notch2 = (later[0][1] - later[0][0]) * dt if later and ts[b1 + later[0][0]] < t[ipk] + 6 else 0.0
+    if width > NOTCH_WIDTH_MS[1] or notch2 >= NOTCH2_MAX_MS:
+        cls = "dip"
+    elif width < NOTCH_WIDTH_MS[0]:
+        cls = "Pri"
+    elif np.isfinite(peak2) and peak2 >= PEAK2_MAX * peak:
+        cls = "chopper-like"
+    else:
+        cls = "Onset-L" if sust < ONSET_L_MAX_SUST else "Pri-N"
+    out["psth_class"] = cls
+    return out
 
 
 def tone_metrics(run, side, pop, half_oct):
@@ -142,7 +230,8 @@ def tone_metrics(run, side, pop, half_oct):
     n_spont = n_on = n_sust = 0
     fsl = []  # [seed][neuron]
     per_neuron_sust = None
-    cvs = []
+    cvs, cvs_dt = [], []
+    tone_spk = None  # [neuron][seed] spike times from tone onset
     n_sel = n_seeds = 0
     for fpath in run["files"]:
         d = load_spikes(fpath)
@@ -160,17 +249,20 @@ def tone_metrics(run, side, pop, half_oct):
         n_sust += sm.sum()
         if per_neuron_sust is None:
             per_neuron_sust = [[] for _ in range(n_sel)]
+            tone_spk = [[] for _ in range(n_sel)]
         first = np.full(n_sel, np.nan)
         for kk in range(n_sel):
             tk = t[(k == kk)]
             ton = tk[(tk >= t0) & (tk < t_end)]
             if len(ton):
                 first[kk] = ton[0] - t0
+            tone_spk[kk].append(tk[(tk >= t0 - 5) & (tk < t_end)] - t0)
             ts = tk[(tk >= t0 + SUST_START_MS) & (tk < t_end)]
             per_neuron_sust[kk].append(ts)
             if len(ts) >= 5:
                 isi = np.diff(ts)
                 cvs.append(isi.std() / isi.mean())
+                cvs_dt.append(isi.std() / (isi.mean() - CV_DEAD_MS))
         fsl.append(first)
 
     norm = n_sel * n_seeds
@@ -180,20 +272,23 @@ def tone_metrics(run, side, pop, half_oct):
     sust = n_sust / norm / ((on - SUST_START_MS) * 1e-3)
 
     centers = edges[:-1] + PSTH_BIN_MS / 2
-    # onset peak and notch on a PSTH smoothed over 0.4 ms (or one stimulus cycle at low frequency)
-    w = max(2, int(round((1e3 / f if f < NOTCH_MIN_FREQ else 0.4) / PSTH_BIN_MS)))
-    sm_psth = np.convolve(psth, np.ones(w) / w, mode="same")
-    ow = (centers >= t0) & (centers < t0 + 15)
-    if sust > 0 and ow.any():
-        ipk = np.flatnonzero(ow)[np.argmax(sm_psth[ow])]
-        peak, t_peak = sm_psth[ipk], centers[ipk] - t0
-        nw = (centers > centers[ipk] + 0.3) & (centers < centers[ipk] + 3.0)
-        notch = 1 - sm_psth[nw].min() / sust if (nw.any() and f >= NOTCH_MIN_FREQ) else np.nan
-        onset_ratio = peak / sust
-    else:
-        peak = t_peak = notch = onset_ratio = np.nan
 
     fsl = np.array(fsl)  # seeds x neurons
+    # latency-aligned PSTH: each neuron shifted by its median first-spike latency, leave-one-out
+    a_edges = np.arange(-5, on + CLASS_BIN_MS, CLASS_BIN_MS)
+    a_hist = np.zeros(len(a_edges) - 1)
+    with np.errstate(all="ignore"):
+        lat = np.nanmedian(fsl, axis=0)
+    ref = np.nanmedian(lat) if np.isfinite(lat).any() else 0.0
+    for kk in range(n_sel):
+        for j in range(n_seeds):
+            others = np.delete(fsl[:, kk], j)
+            ok = np.isfinite(others)
+            shift = np.median(others[ok]) - ref if n_seeds >= 3 and ok.sum() >= 2 else 0.0
+            a_hist += np.histogram(tone_spk[kk][j] - shift, a_edges)[0]
+    a_psth = a_hist / norm / (CLASS_BIN_MS * 1e-3)
+    shape = psth_shape(a_edges[:-1] + CLASS_BIN_MS / 2, a_psth, sust, f, norm)
+
     fsl_med = np.nanmedian(fsl) if np.isfinite(fsl).any() else np.nan
     if n_seeds >= 3:
         with np.errstate(all="ignore"):
@@ -215,10 +310,10 @@ def tone_metrics(run, side, pop, half_oct):
     cf = neuron_cf(pop, d[f"{side}_{pop}"][2])[idx]
     return dict(pop=pop, side=side, freq_hz=f, level_db=s["level_db"], left_level_measured=d["left_level"],
                 n_neurons=n_sel, cf_lo=cf.min(), cf_hi=cf.max(), n_seeds=n_seeds,
-                spont=spont, rate=rate, rate_sust=sust, onset_peak=peak, t_peak=t_peak, onset_ratio=onset_ratio,
-                notch=notch, psth_class=psth_class(onset_ratio, notch), fsl=fsl_med, fsl_sd=fsl_sd,
+                spont=spont, rate=rate, rate_sust=sust, **shape, fsl=fsl_med, fsl_sd=fsl_sd,
                 vs=vs, vs_frac_sig=np.mean(sig) if sig else np.nan, cv=np.median(cvs) if cvs else np.nan,
-                _psth=(centers - t0, psth))
+                cv_dt=np.median(cvs_dt) if cvs_dt else np.nan,
+                _psth=(centers - t0, psth), _psth_aligned=(a_edges[:-1] + CLASS_BIN_MS / 2, a_psth))
 
 
 def rate_level(df):
@@ -299,7 +394,8 @@ def click_metrics(run, side, pop):
 
 def check_targets(df, rl, cdf):
     """Compare the metrics with monaural_targets.TARGETS -> DataFrame with status ok / low / high /
-    missing (stimulus or population not simulated) / wrong class."""
+    missing (stimulus or population not simulated) / wrong class / warn (psth_class in the
+    tolerated classes, the target's hi) / undetermined (too few spikes to classify the PSTH)."""
     import monaural_targets as T
 
     def tone_val(pop, freq, col):
@@ -322,8 +418,13 @@ def check_targets(df, rl, cdf):
             v = rl_val(pop, metric)
         elif metric == "vs_low":
             v = tone_val(pop, T.VS_FREQ, "vs")
-        elif metric == "cv":
-            v = tone_val(pop, T.CV_FREQ, "cv")
+        elif metric in ("cv", "cv_dt"):
+            v = tone_val(pop, T.CV_FREQ, metric)
+        elif metric in ("fsl", "fsl_sd"):
+            v = tone_val(pop, T.FSL_FREQ, metric)
+        elif metric.startswith("fsl_sd_minus_"):
+            a, b = tone_val(pop, T.FSL_FREQ, "fsl_sd"), tone_val(metric[len("fsl_sd_minus_"):], T.FSL_FREQ, "fsl_sd")
+            v = None if a is None or b is None else a - b
         elif metric == "psth_class":
             v = tone_val(pop, T.CLASS_FREQ, "psth_class")
         elif metric.startswith("click_delay_re_"):
@@ -337,10 +438,12 @@ def check_targets(df, rl, cdf):
         if v is None or (not isinstance(v, str) and not np.isfinite(v)):
             status = "missing"
         elif metric == "psth_class":
-            status = "ok" if v in lo else "wrong class"
+            status = "ok" if v in lo else ("warn" if hi and v in hi else
+                                           "undetermined" if v == "undetermined" else "wrong class")
         else:
             status = "ok" if lo <= v <= hi else ("low" if v < lo else "high")
-        target = "/".join(lo) if metric == "psth_class" else f"{lo:g}-{hi:g}"
+        target = ("/".join(lo) + (f" (warn: {'/'.join(hi)})" if hi else "")) if metric == "psth_class" \
+            else f"{lo:g} to {hi:g}"
         rows.append(dict(pop=pop, metric=metric, model=v, target=target, status=status, note=note))
     return pd.DataFrame(rows)
 
@@ -367,7 +470,9 @@ def plot_psth(df, out, ref_level):
                 continue
             row = row.iloc[0]
             x, y = row["_psth"]
-            ax.plot(x, y, lw=0.7, color="k")
+            ax.plot(x, y, lw=0.7, color="0.6", label="pooled")
+            xa, ya = row["_psth_aligned"]
+            ax.plot(xa, ya, lw=0.7, color="k", label="latency-aligned (classified)")
             ax.set_xlim(-5, 60)
             ax.text(0.98, 0.95, f"{row['psth_class']}\nVS {row['vs']:.2f}", transform=ax.transAxes,
                     ha="right", va="top", fontsize=7)
@@ -476,7 +581,7 @@ def analyze(config_dir, half_oct=HALF_OCT, out=None, ref_level=60):
                 click_rows.append(click_metrics(run, side, pop))
     df = pd.DataFrame(tone_rows)
     if len(df):
-        df.drop(columns="_psth").sort_values(["pop", "freq_hz", "level_db"]).to_csv(out / "tone_metrics.csv", index=False)
+        df.drop(columns=["_psth", "_psth_aligned"]).sort_values(["pop", "freq_hz", "level_db"]).to_csv(out / "tone_metrics.csv", index=False)
         rl = rate_level(df)
         rl.to_csv(out / "rate_level.csv", index=False)
         plot_psth(df, out, ref_level)
@@ -504,11 +609,11 @@ if __name__ == "__main__":
     pd.set_option("display.width", 200, "display.max_columns", 30)
     if len(df):
         print(df[df["level_db"] == a.ref_level][["pop", "freq_hz", "n_neurons", "spont", "rate", "rate_sust",
-                                                  "onset_ratio", "notch", "psth_class", "fsl", "fsl_sd", "vs",
-                                                  "cv"]].round(3).to_string(index=False))
+                                                  "onset_ratio", "notch", "notch_width", "psth_class", "fsl", "fsl_sd",
+                                                  "vs", "cv", "cv_dt"]].round(3).to_string(index=False))
     if len(cdf):
         print(cdf.drop(columns="_psth").round(3).to_string(index=False))
-    print("\nTargets (docs/MONAURAL_TARGETS.txt, plot/monaural_targets.py):")
+    print("\nTargets (plot/monaural_targets.py; sources in the MONAURAL_TARGETS slides):")
     c = chk.copy()
     c["model"] = c["model"].map(lambda v: v if isinstance(v, str) or v is None else round(float(v), 3))
     print(c[["pop", "metric", "model", "target", "status"]].to_string(index=False))

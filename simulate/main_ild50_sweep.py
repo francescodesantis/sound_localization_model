@@ -37,7 +37,23 @@ from utils.path_utils import Paths, save_current_conf
 from utils.custom_sounds import Tone
 from utils.anf_utils import ZI_COC_KEY, create_sound_key, load_anf_response
 from utils.cochlea_utils import CFMAX, CFMIN
-from models.lif.params import Parameters as params
+from models.lif.params import Parameters
+
+# Defaults changed in params.py after the sweeps were started, pinned so that config names
+# ("baseline", ...) keep meaning the same parameters and old and new results stay comparable.
+LEGACY_BASE = {
+    "SYN_DELAYS.ANFs2SBCs": 0.5,  # 1.85 ms in params.py since 2026-12-07
+    "SYN_DELAYS.ANFs2GBCs": 0.5,
+}
+
+
+def params(*args, **kwargs):
+    """LIF Parameters with LEGACY_BASE applied: the sweeps' baseline."""
+    p = Parameters(*args, **kwargs)
+    for path, v in LEGACY_BASE.items():
+        group, attr = path.split(".")
+        setattr(getattr(p, group), attr, v)
+    return p
 import ild50_sweep_config as C
 
 MODE = "artificial_ild"  # Zilany mode: right level = cue (absolute dB), left fixed
@@ -139,7 +155,7 @@ def out_file(root, name, seed):
 
 
 def check_config_baseline():
-    """Warn if the baseline values hard-coded in the sweep config drifted from params.py."""
+    """Warn if the baseline values hard-coded in the sweep config drifted from params.py (+ LEGACY_BASE)."""
     p = params()
     for path, v in C._B.items():
         if not np.isclose(float(v), float(_get(p, path))):

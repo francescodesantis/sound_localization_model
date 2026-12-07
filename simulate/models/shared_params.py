@@ -49,8 +49,14 @@ class POP_CONV:
 
 @dataclass
 class SYN_DELAYS:
-    ANFs2SBCs: float = 0.5
-    ANFs2GBCs: float = 0.5
+    # ANF -> SBC/GBC: ANF conduction from the spiral ganglion (where the cochlea emits the spikes)
+    # to the cochlear nucleus, plus the endbulb synapse. 1.85 ms = the reconstruction's
+    # ANF_AVCN_DELAY_MS (1.846 ms mean cable transit, recon_core/config/params.py) at the 0.01 ms
+    # NEST resolution, so wave III (CN) follows wave I by the human I-III interval (~2.2 ms).
+    # Before 2026-12-07 it was 0.5 ms (synapse only); the ILD50 sweeps pin 0.5 ms
+    # (main_ild50_sweep.LEGACY_BASE). Both binaural branches start here, so E/I timing is unchanged.
+    ANFs2SBCs: float = 1.85
+    ANFs2GBCs: float = 1.85
     #
     GBCs2MNTBCs: float = 0.5
     GBCs2LNTBCs: float = 0.5
