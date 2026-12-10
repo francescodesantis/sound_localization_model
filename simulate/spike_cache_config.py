@@ -68,6 +68,39 @@ PROTOCOLS = {
         "n_seeds": 10,
         "save": MONAURAL_SAVE,
     },
+    # Weight sweep after the baseline monaural run (baseline__ec984beb). Reduced stimuli, enough for
+    # plot/monaural_targets.py: 4 kHz rate-level (CF_RATE_FREQ = CV/CLASS/FSL_FREQ), VS at 500 Hz
+    # (REF_LEVEL), click at CLICK_LEVEL. Same tone()/click() specs, hence stimulus dirs, as "monaural".
+    "monaural_wsweep": {
+        "stimuli": [tone(4000, l) for l in RL_LEVELS] + [tone(500, VS_LEVEL), click(100)],
+        # No baseline config: it is monaural/baseline__ec984beb (same stimuli, same seeds, so paired).
+        # MNTB calyx alone (30 nS relays ~1/3 of the GBC spikes, +0.85 ms integration)
+        "configs": [{"SYN_WEIGHTS.GBCs2MNTBCs": w} for w in (45, 60, 80)]
+        # GBC, with a calyx strong enough for 1:1 relay, so MNTB rate/latency follow the GBC
+        + [{"SYN_WEIGHTS.ANFs2GBCs": w, "SYN_WEIGHTS.GBCs2MNTBCs": 60} for w in (6.5, 7, 8, 9)]
+        # SBC alone
+        + [{"SYN_WEIGHTS.ANFs2SBCs": w} for w in (22, 24, 26, 28, 30)],
+        "n_seeds": 10,
+        "save": MONAURAL_SAVE,
+    },
+    # Point-HH SBC weight sweep after monaural_hh/baseline__07ed4587 (12 nS: spont 10, 4 kHz sust 43,
+    # click delay 2.65 ms, VS 0.85). Stronger synapse: higher rates, shorter delay, but VS drops further.
+    # GBC: with 20 inputs the XM13_II GBC (g_Na 1000) goes into depolarization block at any weight
+    # (single-cell Poisson test 2026-12-09: h -> 0.03). The reconstruction GBC (cnmodel XM13_nacncoop,
+    # reconstruction/models/avcn/gbc_biophysics.py) has Na 3000 nS at the soma and 5x in the AIS, KLT 80,
+    # Ih 30. The point cell takes the WHOLE-CELL totals of that reconstruction (VCN_c09 EM morphology,
+    # summed over soma, dendrites, hillock, AIS; scratchpad lumped_gbc.py): Cm 47 pF, Na 6340, KLT 147,
+    # KHT 111, Ih 72, leak 5 nS. Single cell, 20 Poisson inputs: no block, rate rises with input rate
+    # (5 nS: spont 18 / driven 97 sp/s; 7 nS: 60 / 142).
+    "monaural_wsweep_hh": {
+        "stimuli": [tone(4000, l) for l in RL_LEVELS] + [tone(500, VS_LEVEL), click(100)],
+        "configs": [{"SYN_WEIGHTS.ANFs2SBCs": w} for w in (14, 16, 20, 24)]
+        + [{"CELL_GBC.C_m": 47, "CELL_GBC.g_Na": 6340, "CELL_GBC.g_KLT": 147, "CELL_GBC.g_KHT": 111,
+            "CELL_GBC.g_h": 72, "CELL_GBC.g_L": 5, "SYN_WEIGHTS.ANFs2GBCs": w} for w in (5, 7, 9, 11)],
+        "n_seeds": 10,
+        "save": MONAURAL_SAVE,
+        "network": "hh_point",
+    },
     # Quick local check: one tone, one click, one seed.
     "monaural_smoke": {
         "stimuli": [tone(500, 60), click(80)],
