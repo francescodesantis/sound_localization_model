@@ -44,6 +44,14 @@ from models.lif.params import Parameters
 LEGACY_BASE = {
     "SYN_DELAYS.ANFs2SBCs": 0.5,  # 1.85 ms in params.py since 2026-12-07
     "SYN_DELAYS.ANFs2GBCs": 0.5,
+    # central delays rederived from human path lengths in shared_params.py on 2026-12-09
+    "SYN_DELAYS.GBCs2MNTBCs": 0.5,
+    "SYN_DELAYS.GBCs2LNTBCs": 0.5,
+    "SYN_DELAYS.SBCs2LSO": 2.0,
+    "SYN_DELAYS.MNTBCs2LSO": 0.78,
+    "SYN_DELAYS.SBCs2MSOipsi": 2.0,
+    "SYN_DELAYS.SBCs2MSOcontra": 2.0,
+    "SYN_DELAYS.MNTBCs2MSO": 0.78,
 }
 
 
