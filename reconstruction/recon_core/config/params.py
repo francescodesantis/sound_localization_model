@@ -129,13 +129,13 @@ def probe_positions(half_span_um, axis='z'):
 # MSO, medial superior olive (binaural coincidence detector)
 # ===========================================================================
 N_MSO_TOTAL = BRAINSTEM.POP_NUM.n_MSOs
-# Two values differ from the NEST point neuron, for the MSO cell
-# (models/mso/mso_model.hoc, KLT + Ih, no Na):
-#  * rest -60 mV (NEST E_L -51): MSO principal cells rest at -60 mV, held by Ih
-#    against KLT (Magnusson et al. 2005); the cell's conductances are fitted to it.
-#  * glycinergic reversal -90 mV (NEST -70), from MSO whole-cell data.
-MSO_V_INIT = -60.0
-MSO_INH_REV = -90.0
+# Rest and glycinergic reversal are the shared NEST values (sources there): rest
+# -60 mV (LIF E_L.MSO; Magnusson et al. 2005), held by Ih against KLT in the MSO
+# cell (models/mso/mso_model.hoc, KLT + Ih, no Na), whose conductances are fitted
+# to it; reversal -90 mV (shared INH_REV.MSO; gramicidin, Magnusson et al. 2005).
+# Before 2026-12-10 both were set here, because NEST then used -51 and -70 mV.
+MSO_V_INIT = BRAINSTEM.E_L.MSO
+MSO_INH_REV = BRAINSTEM.INH_REV.MSO
 
 # Elliptic cylinder insertion volume.
 MSO_RADIUS_X = 255.0     # µm  tonotopic half-axis
@@ -167,7 +167,7 @@ MSO_SYNAPSES = {
         'syntype': 'Exp2Syn',
         'tau1': BRAINSTEM.TAUS_IN_RISE.MSO,
         'tau2': BRAINSTEM.TAUS_IN_DECAY.MSO,
-        'e': MSO_INH_REV,                    # not NEST's -70: see MSO_INH_REV
+        'e': MSO_INH_REV,
         'weight': syn_weight('MNTBCs2MSO'),
     },
     'LNTBC': {
@@ -353,11 +353,17 @@ MNTB_CONVERGENCE = [[0], [0], [BRAINSTEM.POP_CONV.GBCs2MNTBCs]]   # soma only
 #   conduction = GBC_AXON_LENGTH_UM / GBC_MNTB_CONDUCTION_VELOCITY_M_S
 #   synaptic   = 0.30 ms (calyx of Held at 37 degC, presynaptic AP to
 #                postsynaptic threshold, 0.25-0.35 ms)
-# 30 m/s is the conduction velocity of an 8 µm central myelinated fibre, and
-# models/avcn/validate_gbc_axon.py checks the baked axon conducts at it.
+# 35 m/s (was 30 m/s, "an 8 µm central myelinated fibre", no source): the GBC
+# axon velocity of the shared SYN_DELAYS.GBCs2MNTBCs, cat in vivo antidromic
+# latency: "From the estimates of conduction time and distance we obtain a
+# velocity of 35 m/sec for the PP2 units of posterior AVCN and of 16 m/sec for the
+# PPI units of anterior AVCN" (Bourk 1976, MIT PhD thesis, p. 326; PP2 = GBC,
+# PP1 = SBC). The two networks now give the same GBC -> MNTB delay (0.90 ms).
+# The synthetic GBC axon (models/avcn/axon_builder.py, 8 µm fibre) was built for
+# 30 m/s and is not yet rescaled; it only shapes the GBC dipole, not this delay.
 # MSO and LSO read the NEST MNTBC spike trains and are not affected.
 from recon_core.config.head_geometry import GBC_AXON_LENGTH_UM as _GBC_AXON_LENGTH_UM  # noqa: E402
-GBC_MNTB_CONDUCTION_VELOCITY_M_S = 30.0
+GBC_MNTB_CONDUCTION_VELOCITY_M_S = 35.0
 GBC_MNTB_CONDUCTION_MS = (_GBC_AXON_LENGTH_UM * 1e-3) / GBC_MNTB_CONDUCTION_VELOCITY_M_S
 GBC_MNTB_SYNAPTIC_MS = 0.30
 

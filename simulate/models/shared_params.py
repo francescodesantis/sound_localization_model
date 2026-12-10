@@ -141,71 +141,171 @@ class SYN_DELAYS:
 
 
 # --- Synaptic kinetics (mV, ms) -----------------------------------------------
+# Sourced on 2026-12-10 (user's Zotero library first, then PMC full texts). Target: mature
+# animals, 33-37 degC, no temperature correction applied (all kinetic data below are at 32-36 degC).
+#
+# Used by: LIF (iaf_cond_beta), point-HH (NESTML beta synapses, models/hh_point/params.syn_params)
+# and the reconstruction (NEURON Exp2Syn). All three use the same conductance shape,
+# g(t) ~ exp(-t/tau_decay) - exp(-t/tau_rise), peak-normalised.
+#
+# From measured currents to (tau_rise, tau_decay): tau_decay and tau_rise are chosen so that the
+# conductance has the measured 10-90 % rise time and the measured decay time constant (single
+# exponential fitted to its falling phase, 80 % -> 20 % of peak, as on recorded currents).
+# A beta conductance cannot rise slower than 0.37 x its decay time constant (the alpha limit,
+# tau_rise = tau_decay). Somatic recordings of the fastest synapses exceed that ratio, because
+# the clamp, the dendrites and the recording filter slow the measured rise more than the decay.
+# For those synapses (marked "alpha limit") the decay is matched exactly and tau_rise = tau_decay,
+# the slowest rise the shape allows (tau = measured decay / 1.548, 10-90 % rise 0.570 tau).
+# Computed by models/syn_kinetics_fit.py, rounded to 0.01 ms.
+#
+# Inhibitory kinetics and reversals are used only for MSO and LSO, the only inhibited populations
+# in every network (lif/BrainstemModel.py WIRING). SPN is not in any network.
 
 @dataclass
 class EXC_REV:
+    # AMPA reversal, measured in the target cell type where available.
+    # SBC, GBC 0: "the reversal potentials of eEPSCs in bushy-g and bushy-s cells and in T stellate
+    #   cells were at 0 mV" (mouse P17-19, 33 degC; Cao & Oertel 2010, J Neurophysiol 104:2308-2320,
+    #   doi:10.1152/jn.00451.2010, Discussion).
+    # MNTBC, LNTBC 0: no measured value found; 0 mV is the value of the in vivo-fitted MNTB model
+    #   of Lorteije et al. 2009 (J Neurosci 29:13770, doi:10.1523/JNEUROSCI.3285-09.2009):
+    #   "synaptic conductance (reversal potential = 0 mV)".
+    # MSO 5 (was 0): "the measured reversal potential for EPSCs (5 mV)" (gerbil P60-90, 35 degC,
+    #   LJP corrected; Myoga et al. 2014, Nat Commun 5:3790, doi:10.1038/ncomms4790).
+    # LSO 8 (was 0): "a Vrev of +8 mV (empirically determined Vrev, Fisch, 2021)" (mouse >P27,
+    #   35-37 degC; Fisch, PhD thesis 2025, Kaiserslautern, Zotero 2RE9RLRH, citing his 2021
+    #   MSc thesis: weakest source in this group).
     SBC: float = 0
     GBC: float = 0
     LNTBC: float = 0
     MNTBC: float = 0
-    LSO: float = 0
-    MSO: float = 0
-    SPN: float = 0
+    LSO: float = 8.0
+    MSO: float = 5.0
+    SPN: float = 0  # SPN is not in any network: unsourced
 
 
 @dataclass
 class INH_REV:
-    SBC: float = -75.0
-    GBC: float = -75.0
+    # Glycinergic reversal. Only the native value counts: gramicidin perforated patch (whole-cell
+    # values are set by the pipette Cl-).
+    # MSO -90 (was -70; the reconstruction already used -90): "The average E glycine was -90 +- 3 mV
+    #   (mean +- s.d., range -85 mV to -96 mV; n = 15)", gramicidin-perforated patch, and "no
+    #   difference in the E glycine could be detected between P12 and P21" (gerbil, 32 degC;
+    #   Magnusson, Kapfer, Grothe & Koch 2005, J Physiol 568:497-512, doi:10.1113/jphysiol.2005.094763).
+    # LSO -82 (was -90, no LSO source): "we found a highly significant, age-dependent change of E Gly
+    #   from -46.8 +- 1.8 mV (P1-4, n = 28) to -67.6 +- 3.3 mV (P5-8, n = 10) to -82.2 +- 4.1 mV
+    #   (P9-11, n = 18)" (rat, gramicidin, room temperature, no LJP correction; Ehrlich, Loehrke &
+    #   Friauf 1999, J Physiol 520:121-137, PMC2269580). The oldest
+    #   gramicidin data in LSO; at P12, -76 +- 14 mV (rat) and -75 +- 8 mV (mouse) (Balakrishnan et
+    #   al. 2003, J Neurosci 23:4134, doi:10.1523/JNEUROSCI.23-10-04134.2003). No mature value exists.
+    # SBC, GBC -79 (was -75; unused): "EGABA ... from -42 mV (at P3-5) to -79 mV (at P10-12)"
+    #   (gerbil SBC, gramicidin; Milenkovic & Ruebsamen 2011, Physiol Res 60 Suppl 1:S15-S27,
+    #   doi:10.33549/physiolres.932178, p. S17, review of their own data). GBC: assumed as SBC.
+    # LNTBC, MNTBC, SPN: unused and unsourced.
+    SBC: float = -79.0
+    GBC: float = -79.0
     LNTBC: float = -75.0
     MNTBC: float = -75.0
-    LSO: float = -90
-    MSO: float = -70.0
+    LSO: float = -82.0
+    MSO: float = -90.0
     SPN: float = -20.0
 
 
 @dataclass
 class TAUS_EX_RISE:
-    SBC: float = 0.2
-    GBC: float = 0.2
+    # See TAUS_EX_DECAY for the data behind each pair.
+    SBC: float = 0.22  # alpha limit (was 0.2)
+    GBC: float = 0.22  # alpha limit (was 0.2)
     LNTBC: float = 0.1  # fitted: LIF EPSP 10-90 % rise 0.52 ms vs 0.56 ms (Roberts et al. 2014 Table 1, gerbil slice, 35 degC); EPSC not measured (was 0.25)
-    MNTBC: float = 0.1
-    LSO: float = 0.2
-    MSO: float = 0.2
-    SPN: float = 0.5
+    MNTBC: float = 0.11  # alpha limit (was 0.1)
+    LSO: float = 0.50  # alpha limit (was 0.2)
+    MSO: float = 0.18  # alpha limit (was 0.2)
+    SPN: float = 0.5  # unused, unsourced
 
 
 @dataclass
 class TAUS_EX_DECAY:
-    SBC: float = 0.5
-    GBC: float = 0.5
+    # SBC, GBC 0.22 / 0.22 (was 0.2 / 0.5), alpha limit on the evoked EPSC decay of mature bushy
+    #   cells, 0.34 ms: "AN eEPSCs had decay time constants of 0.34 +- 0.02 ms (n = 25) in bushy
+    #   cells" (mouse P29-39, 34 degC; Xie & Manis 2013, J Neurosci 33:1598-1614,
+    #   doi:10.1523/JNEUROSCI.2541-12.2013). Same in Yang & Xu-Friedman 2008 (0.34 +- 0.04 ms,
+    #   P15-21, 34 degC). Measured rise (mEPSC, 33-34 degC, P18-25): "Bushy ... 10-90% rise 0.14 +-
+    #   0.06 ... tau decay 0.40 +- 0.15" (Gardner, Trussell & Oertel 1999, J Neurosci 19:8721,
+    #   Table 1); the model gives 0.125 ms. SBC = GBC: "There was no difference between decay time
+    #   constants in bushy-s and bushy-g cells" (Cao & Oertel 2010).
+    # MNTBC 0.11 / 0.11 (was 0.1 / 0.17, whose conductance decays with 0.21 ms), alpha limit on
+    #   0.17 ms: "The decay tau for the EPSCs ... 0.17+-0.04ms in WT (n=21)" (mouse P20-27, 35 degC;
+    #   Richardson et al. 2022, eLife 11:e75219, doi:10.7554/eLife.75219, Zotero GFDRMLFB), and
+    #   "gerbil: 0.17 +- 0.01 ms" (mature gerbil, 34-36 degC; Kladisios et al. 2023, J Neurosci
+    #   43:2714, doi:10.1523/JNEUROSCI.2320-22.2023, Zotero BVSZHVQD). Rise: 20-80 % "95 [us] (P14)
+    #   ... 35 degC" (Taschenberger & von Gersdorff 2000, J Neurosci 20:9162, Fig. 8; one cell);
+    #   the model gives 0.063 ms 10-90 %.
+    # LNTBC: fitted to the EPSP of Roberts et al. 2014 (unchanged).
+    # MSO 0.18 / 0.18 (was 0.2 / 0.5), alpha limit on 0.271 ms: "the decay time of both mEPSCs
+    #   (215 +- 11 us) and maximum evoked EPSCs (271 +- 17 us) were similar" (gerbil 2-3 months,
+    #   34-36 degC; Couchman, Grothe & Felmy 2010, J Neurosci 30:17111, Zotero UKJSI7L9). Measured
+    #   rise, "10-90% rise time of 0.25 +- 0.03 ms" (evoked, gerbil P17, 32 degC; Magnusson et al.
+    #   2005); the model gives 0.10 ms, as the MSO model of Roberts et al. 2013 (Neuron 78:923,
+    #   "time constants = 0.1 ms rise, 0.18 ms decay", based on Couchman 2010).
+    # LSO 0.50 / 0.50 (was 0.2 / 0.5), alpha limit on 0.77 ms: "decay time-constants of 0.65 +- 0.09
+    #   ms (n = 5) and 0.79 +- 0.11 ms (n = 7) respectively, for Juveniles and 0.77 +- 0.08 ms
+    #   (n = 6) and 0.87 +- 0.11 ms (n = 6) respectively, for Young adults" (EPSC, then IPSC; mouse
+    #   P29-36, 36 degC; Pilati et al. 2016, J Physiol 594:3683, doi:10.1113/JP271929, Zotero
+    #   6MBVR73Y). Measured rise "0.54 +- 0.05" ms (controls, same paper); the model gives 0.28 ms.
+    #   Other mature data: 0.47 +- 0.03 ms (Fisch 2025, >P27, 35-37 degC), minimal evoked 1.27 ms
+    #   (Haragopal et al. 2025, eNeuro, P26-50, 35 degC).
+    SBC: float = 0.22
+    GBC: float = 0.22
     LNTBC: float = 0.33  # fitted to Roberts 2014 Table 1: EPSP decay tau 3.84 ms ~ tau_m 4.04 ms, so the conductance itself decays fast; the old 3.8 matches the EPSP decay, not an EPSC decay (was 3.8)
-    MNTBC: float = 0.17
-    LSO: float = 0.5  # 1
-    MSO: float = 0.5
-    SPN: float = 1.0
+    MNTBC: float = 0.11
+    LSO: float = 0.50
+    MSO: float = 0.18
+    SPN: float = 1.0  # unused, unsourced
 
 
 @dataclass
 class TAUS_IN_RISE:
-    SBC: float = 2.0
-    GBC: float = 2.0
-    LNTBC: float = 2.0
-    MNTBC: float = 2.0
-    LSO: float = 0.2
-    MSO: float = 0.2
-    SPN: float = 0.15
+    # See TAUS_IN_DECAY.
+    SBC: float = 0.24  # unused (was 2.0)
+    GBC: float = 0.26  # unused (was 2.0)
+    LNTBC: float = 2.0  # unused, unsourced
+    MNTBC: float = 2.0  # unused, unsourced
+    LSO: float = 0.56  # alpha limit (was 0.2)
+    MSO: float = 0.60  # beta fit (was 0.2)
+    SPN: float = 0.15  # unused, unsourced
 
 
 @dataclass
 class TAUS_IN_DECAY:
-    SBC: float = 2.0
-    GBC: float = 2.0
-    LNTBC: float = 2.0
-    MNTBC: float = 2.0
-    LSO: float = 0.5  # 1.76
-    MSO: float = 0.5  # 1.76
-    SPN: float = 0.7
+    # MSO 0.60 / 1.60 (was 0.2 / 0.5; the old comment kept 1.76), beta fit to a 10-90 % rise of
+    #   0.53 ms and a decay of 1.76 ms. Decay: "the decay time constants for mIPSCs and evoked IPSCs
+    #   (1.76 +- 0.13) were not significantly different" (gerbil 2-3 months, 34-36 degC; Couchman et
+    #   al. 2010). Rise: "Neither the tau decay (2.0 +- 0.48 ms; mean +- s.d., n = 5 ...) nor the
+    #   10-90% rise times (0.53 +- 0.23 ms ...) of the IPSCs at 36 degC were significantly different
+    #   from the ones recorded at 32 degC" (gerbil P17; Magnusson et al. 2005). Myoga et al. 2014
+    #   (P60-90, 35 degC) used "a decay time constant (tau IPSG) that represented our population
+    #   average (1.5 ms)". No separate LNTB -> MSO kinetics exist; one value for both sources.
+    # LSO 0.56 / 0.56 (was 0.2 / 0.5; the old comment kept 1.76, an MSO value), alpha limit on the
+    #   evoked IPSC decay 0.87 ms of young adult mice (Pilati et al. 2016, quoted in TAUS_EX_DECAY;
+    #   36 degC). Measured rise: "IPSC rise time ... to 0.48 +- 0.03 ms (n = 9) in Hearing onset
+    #   mice, with no significant change thereafter"; the model gives 0.32 ms. E and I from the same
+    #   cells keep their relative kinetics. Other mature data are slower: mIPSC "1.50+-0.12 ms"
+    #   (mouse P17-30, 35 degC; Couchman et al. 2011, Hear Res 277:163, Zotero AAYTM3AX), minimal
+    #   evoked 1.50 ms (Haragopal et al. 2025); gerbil mIPSC 1.2 ms at 32 degC (Walcher et al. 2011).
+    # SBC 0.24 / 23.7 (unused, was 2.0 / 2.0): "The single-event eIPSCs exhibited remarkably slow
+    #   synaptic decays (tau w = 23.7 +- 5.3 ms; 10%-90% rise time = 0.46 +- 0.18 ms, n = 43)"
+    #   (gerbil SBC P22-33, 33 degC; Nerlich et al. 2014, J Neurosci 34:11604,
+    #   doi:10.1523/JNEUROSCI.0719-14.2014). Weighted tau of a double exponential.
+    # GBC 0.26 / 11.1 (unused, was 2.0 / 2.0): bushy cells, not split into SBC/GBC, "weighted decay
+    #   time constant, tau w = 11.12 +- 0.78 ms" (evoked, mouse P29-39, 34 degC; Xie & Manis 2013);
+    #   rise not measured there, the SBC rise of Nerlich et al. 2014 is used.
+    SBC: float = 23.7
+    GBC: float = 11.1
+    LNTBC: float = 2.0  # unused, unsourced
+    MNTBC: float = 2.0  # unused, unsourced
+    LSO: float = 0.56
+    MSO: float = 1.60
+    SPN: float = 0.7  # unused, unsourced
 
 
 GROUPS = {g.__name__: g for g in (POP_NUM, POP_CONV, SYN_DELAYS, EXC_REV, INH_REV,

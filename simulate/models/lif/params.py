@@ -147,7 +147,17 @@ class Parameters:
         LNTBC: float = -60.0  # Vrest -60.0 +- 5.2 mV (Roberts et al. 2014, gerbil LNTB slice P18-22, 35 degC); in vivo -54.6 mV (Franken 2016, gerbil)
         MNTBC: float = -70.0
         LSO: float = -63.0
-        MSO: float = -51.0
+        # MSO -60 (was -51, Couchman et al. 2010 without the liquid junction potential correction:
+        # "-50.93 +- 1.16 mV" and "In general, no liquid junction potential correction was made";
+        # their K-gluconate pipette has an LJP of ~10-15 mV, so ~-61 to -66 mV corrected).
+        # "The average V rest was -60 +- 7 mV (mean +- s.d., range -46 mV-77 mV; n = 71)", LJP
+        # corrected (gerbil P12-21, 32 degC; Magnusson et al. 2005, J Physiol 568:497,
+        # doi:10.1113/jphysiol.2005.094763). Other LJP-corrected in vitro values: ~-58 mV (gerbil
+        # P21-32, 37 degC; Roberts et al. 2013), -61.04 +- 0.62 mV (mouse, n = 80, 36 degC; Fischl
+        # et al. 2016), median -65 mV (gerbil P60-90, 35 degC; Myoga et al. 2014). In vivo,
+        # -53.0 +- 1.1 mV (Franken et al. 2015), with ongoing synaptic input, which the model
+        # adds itself. Same value as the reconstruction's MSO (recon_core MSO_V_INIT).
+        MSO: float = -60.0
         SPN: float = -65.0
     
     # ------------------------------------------------------------
@@ -160,7 +170,7 @@ class Parameters:
         LNTBC: float = -62.0  # = V_TH - 21 mV: AHP trough ~21 mV below threshold (Roberts 2014 Fig. 2G, median)
         MNTBC: float = -72.0
         LSO: float = -65.0
-        MSO: float = -53.0
+        MSO: float = -62.0  # = E_L - 2 mV as the other populations (was -53.0, with E_L -51)
         SPN: float = -67.0
 
     # ------------------------------------------------------------

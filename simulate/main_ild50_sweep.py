@@ -52,6 +52,18 @@ LEGACY_BASE = {
     "SYN_DELAYS.SBCs2MSOipsi": 2.0,
     "SYN_DELAYS.SBCs2MSOcontra": 2.0,
     "SYN_DELAYS.MNTBCs2MSO": 0.78,
+    # synaptic kinetics and reversals sourced in shared_params.py, MSO rest in params.py, on
+    # 2026-12-10 (only the values the LIF network uses: inhibition reaches only MSO and LSO)
+    "TAUS_EX_RISE.SBC": 0.2, "TAUS_EX_DECAY.SBC": 0.5,
+    "TAUS_EX_RISE.GBC": 0.2, "TAUS_EX_DECAY.GBC": 0.5,
+    "TAUS_EX_RISE.MNTBC": 0.1, "TAUS_EX_DECAY.MNTBC": 0.17,
+    "TAUS_EX_RISE.MSO": 0.2, "TAUS_EX_DECAY.MSO": 0.5,
+    "TAUS_EX_RISE.LSO": 0.2, "TAUS_EX_DECAY.LSO": 0.5,
+    "TAUS_IN_RISE.MSO": 0.2, "TAUS_IN_DECAY.MSO": 0.5,
+    "TAUS_IN_RISE.LSO": 0.2, "TAUS_IN_DECAY.LSO": 0.5,
+    "EXC_REV.MSO": 0, "EXC_REV.LSO": 0,
+    "INH_REV.MSO": -70.0, "INH_REV.LSO": -90,
+    "E_L.MSO": -51.0, "V_RESET.MSO": -53.0,
 }
 
 
