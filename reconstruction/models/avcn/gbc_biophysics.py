@@ -58,9 +58,52 @@ GBC_SPIKE_CLASSES = GBC_SYN_CLASSES + ('hillock', 'initialsegment',
 # Back-compatible default: unqualified REF_NS is the GBC (Type II) set.
 REF_NS = REF_NS_II
 
+# --- GBC (Type II): published densities of Spirou et al. 2023 -----------------
+# Spirou et al. 2023 (eLife 12:e83393, "Conductance Scaling") fitted the whole
+# compartmental cell (soma + half-active dendrites) so that a simulated somatic
+# voltage clamp measures the mouse bushy-cell gKLT, 80 nS (Cao et al. 2007), and
+# scaled Na, KHT and Ih by the same factor. Their published densities, S/cm^2:
+# pbmanis/vcnmodel, src/vcnmodel/model_data/data_XM13A_nacncoop_normal.py, column II
+# ("XM13A: reduce channel density to match input resistance with more complex cells
+# from SBEM data"; normal = half-active dendrites, the model used in the paper).
+# They refer to the .mod files' 22 degC reference: klt.mod and kht.mod multiply gbar
+# by 2^((celsius-22)/10). With them the simulated clamp of VCN_c09 reads gKLT 85 nS
+# at 34 degC (the temperature of the cnmodel XM13 table) and 99 nS at 37 degC
+# (models/avcn/vclamp_gbc.py), so they need no further rescaling.
+# The previous decoration (REF_NS_II divided by the soma area) treated the 33 degC
+# whole-cell totals as 22 degC soma-only values: the clamp read gKLT 158 nS at 33 degC.
+SOMA_DENSITY_II = {
+    'nacncoop': 29.110e-3,
+    'khtbc':     1.6884e-3,
+    'kltbc':     2.3288e-3,
+    'ihvcn':     0.8733e-3,
+    'leak':      0.1385e-3,
+}
+# Relative densities of the same file (ChannelCompartments; unmyelinated axon and
+# AIS are the same compartment there). Node and internode are not in it: the
+# synthetic axon keeps its own SCALE (below) on the REF_NS_II soma density.
+SCALE_II = {
+    #             soma  hillock  initialsegment  unmyel  myel   primdend secdend
+    'nacncoop': {'soma': 1.0, 'hillock': 5.0, 'initialsegment': 100.0, 'unmyelinatedaxon': 100.0,
+                 'myelinatedaxon': 0.0, 'primarydendrite': 0.5, 'secondarydendrite': 0.5},
+    'khtbc':    {'soma': 1.0, 'hillock': 1.0, 'initialsegment': 2.0, 'unmyelinatedaxon': 2.0,
+                 'myelinatedaxon': 0.01, 'primarydendrite': 0.5, 'secondarydendrite': 0.5},
+    'kltbc':    {'soma': 1.0, 'hillock': 1.0, 'initialsegment': 1.0, 'unmyelinatedaxon': 1.0,
+                 'myelinatedaxon': 0.01, 'primarydendrite': 0.5, 'secondarydendrite': 0.5},
+    'ihvcn':    {'soma': 1.0, 'hillock': 0.0, 'initialsegment': 0.5, 'unmyelinatedaxon': 0.5,
+                 'myelinatedaxon': 0.0, 'primarydendrite': 0.5, 'secondarydendrite': 0.5},
+    'leak':     {'soma': 1.0, 'hillock': 1.0, 'initialsegment': 1.0, 'unmyelinatedaxon': 1.0,
+                 'myelinatedaxon': 0.25e-3, 'primarydendrite': 0.5, 'secondarydendrite': 0.5},
+}
+
 # --- Per-compartment scale factors relative to soma density --------------------
-#     source: add_table_data('XM13nacncoop_channels_compartments', ...)
-#     Column order maps to cnmodel SectionList names below.
+#     Used for the SBC (decorate_gbc with ref_ns) and, for every cell, for the
+#     node/internode classes. The GBC soma, dendrites and initial axon use SCALE_II.
+#     These soma-to-AIS values differ from the published vcnmodel table (AIS Na
+#     5x and unmyelinated axon 3x instead of 100x, hillock KHT 2x instead of 1x,
+#     secondary dendrites 0.25x instead of 0.5x); only the AIS change has a
+#     documented reason (comment below), found with the earlier, too large GBC
+#     somatic densities.
 #
 # 'node' and 'internode' are for the synthetic extended active axon (the GBC
 # travelling wave, models/avcn/axon_builder.py), not from the cnmodel table:
@@ -289,20 +332,29 @@ def decorate_gbc(cell=None, set_nseg=True, verbose=False, ref_ns=None):
     set_nseg : bool
         If True, set an odd nseg per section via the d_lambda rule (100 Hz).
     ref_ns : dict or None
-        Reference somatic conductances (nS). None gives REF_NS_II (GBC, Type
-        II); pass REF_NS_II_I for the spherical bushy cell (Type II-I).
+        None: GBC (Type II), the published densities of Spirou et al. 2023
+        (SOMA_DENSITY_II, SCALE_II) on the soma, dendrites and initial axon.
+        A dict of reference somatic conductances (nS), e.g. REF_NS_II_I for the
+        spherical bushy cell (Type II-I): divided by the soma area and spread with
+        SCALE (the previous decoration, still used for the SBC).
     """
-    if ref_ns is None:
-        ref_ns = REF_NS_II
+    spirou = ref_ns is None
     compartment_of = _classify_sections()
 
-    # 1) somatic densities (S/cm^2) from reference nS and actual soma area
+    # 1) somatic densities (S/cm^2)
     soma_area = sum(_section_area_um2(sec)
                     for sec in getattr(h, 'soma', []))
     if soma_area <= 0:
         raise RuntimeError('decorate_gbc: soma SectionList empty or zero area')
     # nS / um^2  ->  S/cm^2  is  * 0.1
-    soma_density = {mech: ref_ns[mech] * 0.1 / soma_area for mech in ref_ns}
+    # The synthetic axon (node/internode) keeps the REF_NS_II-based densities it
+    # was built and checked with (30 m/s conduction).
+    trunk_density = {mech: REF_NS_II[mech] * 0.1 / soma_area for mech in REF_NS_II}
+    if spirou:
+        ref_ns = SOMA_DENSITY_II
+        soma_density = dict(SOMA_DENSITY_II)
+    else:
+        soma_density = {mech: ref_ns[mech] * 0.1 / soma_area for mech in ref_ns}
 
     # 2) decorate every section
     for sec in h.allsec():
@@ -314,7 +366,12 @@ def decorate_gbc(cell=None, set_nseg=True, verbose=False, ref_ns=None):
             sec.nseg = int((sec.L / (0.1 * h.lambda_f(100, sec=sec)) + 0.9) / 2) * 2 + 1
 
         for mech in ('leak', 'kltbc', 'khtbc', 'ihvcn', 'nacncoop'):
-            gbar = soma_density[mech] * SCALE[mech][comp]
+            if comp in GBC_TRUNK_CLASSES:
+                gbar = trunk_density[mech] * SCALE[mech][comp]
+            elif spirou:
+                gbar = soma_density[mech] * SCALE_II[mech][comp]
+            else:
+                gbar = soma_density[mech] * SCALE[mech][comp]
             if gbar <= 0.0:
                 continue
             sec.insert(mech)
