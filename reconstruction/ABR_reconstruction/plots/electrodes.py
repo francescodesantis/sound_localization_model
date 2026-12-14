@@ -36,6 +36,9 @@ FULL_NAME = {'Cz': 'Cz (vertex)', 'M1': 'M1 (left mastoid)',
              'M2': 'M2 (right mastoid)'}
 
 
+# ---------------------------------------------------------------------------
+# Records and projection
+# ---------------------------------------------------------------------------
 def generators(anf_source='boundary', wave1_source='modiolus'):
     """(key, label, [(nucleus, generator), ...]) for every figure."""
     return [
@@ -44,9 +47,9 @@ def generators(anf_source='boundary', wave1_source='modiolus'):
           *[('ANF', g) for g in P.ANF_JUNCTION_GROUPS[anf_source]]]),
         ('gbc', 'AVCN GBC', [('AVCN', 'GBCsoma'), ('AVCN', 'GBCaxon')]),
         ('sbc', 'AVCN SBC', [('AVCN', 'SBC')]),
-        ('mntb', 'MNTB', [('MNTB', 'principal'), ('MNTB', 'calyx')]),
-        ('mso', 'MSO', [('MSO', 'postsynaptic')]),
-        ('lso', 'LSO', [('LSO', 'synaptic')]),
+        ('mntb', 'MNTB', [('MNTB', 'principal')]),
+        ('mso', 'MSO', [('MSO', 'postsynaptic'), ('MSO', 'axon')]),
+        ('lso', 'LSO', [('LSO', 'synaptic'), ('LSO', 'axon')]),
     ]
 
 
@@ -58,7 +61,7 @@ def record_sides(nucleus, condition, side='both'):
         driven = ('L', 'R')
     elif nucleus in ('ANF', 'AVCN'):
         driven = (mono[0],)
-    else:                                   # MNTB: the GBC -> calyx path decussates
+    else:                                   # MNTB: the GBC -> MNTB path decussates
         driven = (mono[1],)
     return tuple(s for s in driven if s in wanted)
 
@@ -89,6 +92,9 @@ def project(directory, gens, electrodes, condition, side):
     return bandpass(V_mV * 1e3, fs=srate, lo=lo, hi=hi), srate
 
 
+# ---------------------------------------------------------------------------
+# Figure
+# ---------------------------------------------------------------------------
 def plot(label, t_ms, traces, electrodes, out_png, condition):
     """Three side-by-side panels sharing one y-range."""
     fig, axes = plt.subplots(1, 3, figsize=(15, 5), constrained_layout=True)
@@ -111,6 +117,9 @@ def plot(label, t_ms, traces, electrodes, out_png, condition):
     common.save(fig, out_png, dpi=170)
 
 
+# ---------------------------------------------------------------------------
+# CLI entry point
+# ---------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

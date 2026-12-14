@@ -31,6 +31,9 @@ from recon_core.utils import io_utils
 from recon_core.utils.signal_utils import derive, time_axis
 from ABR_reconstruction.plots import common
 
+# ---------------------------------------------------------------------------
+# Figures
+# ---------------------------------------------------------------------------
 def _apply_tmax(axes, tmax):
     """Limit the x-range of every axis, in ms.
 
@@ -119,6 +122,9 @@ def plot_contributions(traces, names, srate, side, kind, out_png,
     common.save(fig, out_png)
 
 
+# ---------------------------------------------------------------------------
+# CLI entry point
+# ---------------------------------------------------------------------------
 def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)

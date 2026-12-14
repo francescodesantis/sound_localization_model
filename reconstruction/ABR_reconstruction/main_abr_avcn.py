@@ -57,7 +57,7 @@ ROTATION = P.ROTATION_AVCN
 _pic_stem = paths.pic_stem
 
 
-def superpose_sources(sources, electrode_names, hi=3000., lo=150.):
+def superpose_sources(sources, electrode_names, hi=3000., lo=100.):
     """Turn (label, side, p_head, r) sources into band-passed potentials + srate."""
     return (head_model.superpose_sources(
         [(label, p_head, r) for label, _side, p_head, r in sources],

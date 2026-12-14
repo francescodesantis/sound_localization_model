@@ -9,10 +9,11 @@ unscaled, so every nucleus must be simulated at full N.
 
 Generators, each modelled once:
   ANF        wave I source + porus (I_n) + brainstem entry (II_p)
-  AVCN       GBCsoma, GBCaxon (the crossing axon), SBC
-  MNTB       principal, calyx
-  MSO        postsynaptic
-  LSO        synaptic
+  AVCN       GBCsoma, GBCaxon (the crossing axon), SBC (+ SBCaxon, the SBC
+             axon template: chain variant only, paired with SBC)
+  MNTB       principal
+  MSO        postsynaptic, axon (the lemniscal axon, K+2 bins)
+  LSO        synaptic, axon (uncrossed and crossed routes, 2 x (K+2) bins)
 
   python ABR_reconstruction/main_abr_full.py --pic-file RESULTS/<f>.pic \
       --angle 0 --side both [--condition ...] [--variant chain] [--out-dir DIR]
@@ -45,18 +46,22 @@ _pic_stem = paths.pic_stem
 dipoles_dir_for = paths.dipoles_dir_for
 
 #: Monaural condition -> (side of the ear-driven AVCN and ANF, side of the
-#: ear-driven MNTB); the GBC -> calyx projection decussates.
+#: ear-driven MNTB); the GBC -> MNTB projection decussates.
 MONAURAL_SIDES = {'right_ear': ('R', 'L'), 'left_ear': ('L', 'R')}
 
 
 #: Generators each nucleus writes (ANF: see P.ANF_WAVE1_GROUPS and
 #: P.ANF_JUNCTION_GROUPS). Records of any other generator are skipped.
+#: AVCN 'SBCaxon' (the SBC axon template) exists in the chain variant only,
+#: paired with 'SBC' (io_utils.SBC_PAIR); see _discover.
 KNOWN_GENERATORS = {
-    'AVCN': P.GBC_GROUPED_GROUPS + ('SBC',),
-    'MNTB': ('principal', 'calyx'),
-    'MSO': ('postsynaptic',),
-    'LSO': ('synaptic',),
+    'AVCN': P.GBC_GROUPED_GROUPS + ('SBC', 'SBCaxon'),
+    'MNTB': ('principal',),
+    'MSO': ('postsynaptic', 'axon'),
+    'LSO': ('synaptic', 'axon'),
 }
+
+_MSO_LSO = ('MSO', 'LSO')
 
 #: Every ANF junction record name, over all modes.
 _ANF_JUNCTIONS = {g for gs in P.ANF_JUNCTION_GROUPS.values() for g in gs}
@@ -78,10 +83,25 @@ def _discover(stem, cond_label, want_nuclei, want_sides, want_condition,
 
     Each record is (label, nucleus, side, p_head, r_dipole). Per (nucleus,
     generator, side) the record for want_condition is used if present, else the
-    binaural one (AVCN and MNTB write only binaural). Under a monaural condition
-    AVCN and ANF keep the ear-driven side and MNTB the opposite one (the GBC ->
-    calyx projection decussates); MSO and LSO keep both. `variant` selects the
-    record set (None: NEST-driven, 'chain': NEURON chain).
+    binaural one (AVCN, MNTB and ANF, whose records do not depend on the
+    condition). MSO and LSO never fall back: only current-version records of
+    want_condition count, and a nucleus/side missing its proximal or axon
+    half, or the condition altogether, or whose halves come from different
+    runs (io_utils.unpaired_runs: run_id, n_cells), is skipped with
+    `re-run MSO/LSO`. Under a
+    monaural condition AVCN and ANF keep the ear-driven side and MNTB the
+    opposite one (the GBC -> MNTB projection decussates); MSO and LSO keep
+    both. `variant` selects the record set (None: NEST-driven, 'chain': NEURON
+    chain).
+
+    Chain variant only: AVCN SBC (soma, dendrites, AIS) and SBCaxon (the SBC
+    axon template, sbc_axon.write_sbc_records) are one pair. A record of
+    another or no sbc_axon_model is skipped, and a side whose pair -- judged
+    on the record each half USES after the condition fallback -- lacks a half,
+    mixes two conditions or comes from different runs (io_utils.unpaired_runs)
+    has BOTH halves skipped (`re-run the chain SBC`); the GBC is kept. The
+    NEST-driven variant has no SBCaxon: its SBC is used as before, and a stray
+    SBCaxon record is skipped.
     """
     mono = MONAURAL_SIDES.get(want_condition)
 
@@ -97,6 +117,9 @@ def _discover(stem, cond_label, want_nuclei, want_sides, want_condition,
     gbc_seen, avcn_seen = False, False
 
     cand = {}    # (nucleus, generator, side) to {condition: record}
+    pair_attrs = []   # (file name, attrs) of the MSO/LSO records of want_condition
+    sbc_attrs = {}    # chain AVCN SBC / SBCaxon: (generator, side) to {condition: (name, attrs)}
+    chain_sbc = variant == io_utils.SBC_AXON_VARIANT
     srates = set()
     anf_wave1_seen = set()      # wave I representations actually COLLECTED
     anf_wave1_on_disk = {}      # every one present, to name in an error
@@ -119,9 +142,30 @@ def _discover(stem, cond_label, want_nuclei, want_sides, want_condition,
             continue
         if side not in want_sides:
             continue
+        if nucleus == 'MNTB' and not io_utils.mntb_model_current(attrs):
+            print(f'  [discover] skipping {name}: stale mntb_model (older MNTB cell '
+                  'version); re-run MNTB')
+            continue
+        if not io_utils.gbc_model_current(attrs):
+            print(f'  [discover] skipping {name}: stale gbc_model (GBC before heminode '
+                  'Kv1); re-run AVCN')
+            continue
+        if not io_utils.sbc_axon_model_current(attrs, variant):
+            print(f'  [discover] skipping {name}: stale sbc_axon_model (another SBC '
+                  'axon version); re-run the chain SBC')
+            continue
+        if nucleus == 'AVCN' and generator == 'SBCaxon' and not chain_sbc:
+            print(f'  [discover] skipping {name}: SBCaxon is a chain-only generator '
+                  '(the NEST-driven SBC has no axon template)')
+            continue
+        if nucleus in _MSO_LSO and not io_utils.axon_model_current(attrs):
+            print(f'  [discover] skipping {name}: stale axon_model; re-run MSO/LSO')
+            continue
+        if nucleus in _MSO_LSO and cond == want_condition:
+            pair_attrs.append((name, attrs))
         if mono is not None:
             # Monaural: AVCN and ANF keep the ear-driven side, MNTB the opposite
-            # one (the GBC -> calyx projection decussates).
+            # one (the GBC -> MNTB projection decussates).
             if nucleus in ('AVCN', 'ANF') and side != mono[0]:
                 continue
             if nucleus == 'MNTB' and side != mono[1]:
@@ -135,6 +179,8 @@ def _discover(stem, cond_label, want_nuclei, want_sides, want_condition,
             if generator not in _ANF_JUNCTIONS:
                 anf_wave1_on_disk.setdefault(
                     generator, P.ANF_WAVE1_GROUPS.get(generator))
+        if chain_sbc and io_utils.is_sbc_pair_record(attrs):
+            sbc_attrs.setdefault((generator, side), {})[cond] = (name, attrs)
         if nucleus == 'AVCN':
             avcn_seen = True
         if nucleus == 'AVCN' and generator in P.GBC_GROUPED_GROUPS:
@@ -161,8 +207,8 @@ def _discover(stem, cond_label, want_nuclei, want_sides, want_condition,
         srates.add(attrs['srate'])
         # Each bin of an extended record is a source at its own position, under one label.
         cand.setdefault((nucleus, generator, side), {})[cond] = [
-            (f'{nucleus}:{generator}', nucleus, side, p_head[k], r_dipole[k])
-            for k in range(p_head.shape[0])]
+            (label, nucleus, side, p, r) for label, p, r in
+            head_model.bin_sources(f'{nucleus}:{generator}', p_head, r_dipole)]
 
     # Exactly one wave I representation must have been collected.
     if anf_any_on_disk:
@@ -191,12 +237,68 @@ def _discover(stem, cond_label, want_nuclei, want_sides, want_condition,
         raise ValueError(f'NO GBC: {ddir} has AVCN records but no GBCsoma/GBCaxon; '
                          're-run the AVCN (main_abr_avcn.py).')
 
+    # A nucleus is never assembled as half, nor from another condition.
+    half = set()
+    for nuc, side in sorted({(n, sd) for (n, _g, sd) in cand if n in _MSO_LSO}):
+        gens = {g for (n, g, sd), bc in cand.items()
+                if (n, sd) == (nuc, side) and want_condition in bc}
+        if not gens:
+            have = sorted({c for (n, _g, sd), bc in cand.items()
+                           if (n, sd) == (nuc, side) for c in bc})
+            print(f'  [discover] skipping {nuc} {side}: no {want_condition} '
+                  f'records (only {have}); re-run MSO/LSO')
+        elif len(gens) < len(KNOWN_GENERATORS[nuc]):
+            print(f'  [discover] skipping {nuc} {side} {want_condition}: has only '
+                  f'{sorted(gens)} of {sorted(KNOWN_GENERATORS[nuc])}; re-run MSO/LSO')
+        else:
+            continue
+        half.add((nuc, side))
+    # ... nor from the halves of two different runs.
+    for (nuc, side, _cond), msg in sorted(io_utils.unpaired_runs(pair_attrs).items()):
+        print(f'  [discover] skipping {msg}')
+        half.add((nuc, side))
+
+    def chosen_condition(nuc, by_cond):
+        return (want_condition if want_condition in by_cond
+                else 'binaural' if nuc not in _MSO_LSO and 'binaural' in by_cond
+                else None)
+
+    # The chain's SBC: proximal and axon template together, judged on the
+    # records each half will actually USE (after the condition fallback): both
+    # present, the same condition, the same run (io_utils.unpaired_runs).
+    sbc_refused = set()
+    if chain_sbc:
+        for side in sorted({sd for (n, g, sd) in cand
+                            if n == 'AVCN' and g in io_utils.SBC_PAIR}):
+            picked = {}
+            for g in io_utils.SBC_PAIR:
+                by_cond = cand.get(('AVCN', g, side))
+                c = chosen_condition('AVCN', by_cond) if by_cond else None
+                if c is not None:
+                    picked[g] = (c, *sbc_attrs[(g, side)][c])
+            if len(picked) < len(io_utils.SBC_PAIR):
+                print(f'  [discover] skipping AVCN SBC {side}: has only '
+                      f'{sorted(picked)} of {list(io_utils.SBC_PAIR)}; re-run the chain SBC')
+                sbc_refused.add(side)
+            elif len({c for c, _n, _a in picked.values()}) > 1:
+                listing = ', '.join(f'{n} ({c})' for c, n, _a in picked.values())
+                print(f'  [discover] skipping AVCN SBC {side}: halves from different '
+                      f'conditions under {want_condition}: {listing}; re-run the chain SBC')
+                sbc_refused.add(side)
+            else:
+                for msg in io_utils.unpaired_runs(
+                        [(n, a) for _c, n, a in picked.values()],
+                        rerun='the chain SBC').values():
+                    print(f'  [discover] skipping {msg}')
+                    sbc_refused.add(side)
+
     recs = []
-    for by_cond in cand.values():
-        if want_condition in by_cond:
-            recs.extend(by_cond[want_condition])
-        elif 'binaural' in by_cond:
-            recs.extend(by_cond['binaural'])
+    for (nuc, gen, side), by_cond in cand.items():
+        cond = chosen_condition(nuc, by_cond)
+        if nuc == 'AVCN' and gen in io_utils.SBC_PAIR and side in sbc_refused:
+            continue
+        if cond is not None and (nuc, side) not in half:
+            recs.extend(by_cond[cond])
     if not recs:
         raise FileNotFoundError(
             f'records exist in {ddir} but none match nuclei={want_nuclei} '

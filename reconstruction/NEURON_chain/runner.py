@@ -26,8 +26,6 @@ Outputs under the chain record set:
 import os
 import sys
 
-os.environ['RECON_SYN_WEIGHTS'] = 'scaled'   # before any recon_core import
-
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
@@ -38,8 +36,8 @@ import hybridLFPy
 from recon_core.physics import head_model
 from recon_core.utils import paths
 from recon_core.utils.io_utils import save_dipole_record
-from recon_core.utils.mpi_utils import (COMM, RANK, SIZE, broadcast_from_root,
-                                  reduce_sum)
+from recon_core.utils.mpi_utils import (COMM, RANK, SIZE, abort_on_error,
+                                        broadcast_from_root, reduce_sum)
 
 # Chain delays; everything else falls through to recon_core.config.params.
 from NEURON_chain import params as C
@@ -62,18 +60,23 @@ from LFP_reconstruction.main_reconstruct_sbc import (
 # MNTB specifics (aliased).
 from LFP_reconstruction.main_reconstruct_mntb import (
     ELLIPSE_RADIUS_X as MNTB_RADIUS_X, ELLIPSE_RADIUS_Y as MNTB_RADIUS_Y,
-    LAYER_BOUNDARIES as MNTB_LAYERS, HOC_FILE as MNTB_HOC)
-from LFP_reconstruction.main_reconstruct_calyx import CalyxPopulation, CALYX_HOC
+    LAYER_BOUNDARIES as MNTB_LAYERS, hoc_file as mntb_hoc)
 # MSO/LSO specifics (aliased).
 from LFP_reconstruction.main_reconstruct import (
-    HOC_FILE as MSO_HOC, ELLIPSE_RADIUS_X as MSO_RADIUS_X,
+    HOC_BY_SIDE as MSO_HOC, SYN_SECTIONS as MSO_SYN_SECTIONS,
+    remove_resting as mso_remove_resting,
+    ELLIPSE_RADIUS_X as MSO_RADIUS_X,
     ELLIPSE_RADIUS_Y as MSO_RADIUS_Y, LAYER_BOUNDARIES as MSO_LAYERS)
+from LFP_reconstruction.main_reconstruct import MSO_SILENCED, silence_k_yxl
+from LFP_reconstruction.main_reconstruct_lso import LSO_SILENCED
 from LFP_reconstruction.main_reconstruct_lso import (
     HOC_STUB as LSO_HOC_STUB, ELLIPSE_RADIUS_X as LSO_RADIUS_X,
     ELLIPSE_RADIUS_Y as LSO_RADIUS_Y, LAYER_BOUNDARIES as LSO_LAYERS)
 # left_ear/right_ear -> ipsilateral/contralateral for a given side.
 from ABR_reconstruction.main_abr import _side_condition
 from lfpykit import CurrentDipoleMoment
+from recon_core.physics.axon_template import ProximalDipoleMoment, write_nucleus_records
+from recon_core.physics import sbc_axon
 
 DT, TSTOP, SRATE = C.DT, C.TSTOP, C.SRATE
 
@@ -86,7 +89,7 @@ STAGE_OF = {'GBC': 1, 'SBC': 1, 'MNTB': 2, 'MSO': 3, 'LSO': 3}
 #: Mechanisms every chain cell needs, checked at run time (the AVCN, MSO/LSO
 #: and MNTB mechanisms are loaded into one process).
 REQUIRED_MECHANISMS = ('klt', 'kht', 'ih', 'nacncoop',
-                       'kltbc', 'khtbc', 'ihvcn', 'namntb')
+                       'kltbc', 'khtbc', 'ihvcn', 'namntb', 'nawang', 'na_mso')
 
 
 def check_mechanisms():
@@ -173,15 +176,21 @@ def _build_gbc(side, n_cells, network_sim, output_dir, spec):
     return pop
 
 
-class SBC(CurrentDipoleMoment):
-    """CurrentDipoleMoment renamed 'SBC': hybridLFPy keys pop.output by the probe
-    class name, which reduce_groups reads as the generator label.
+class SBC(sbc_axon.SbcProximalDipoleMoment):
+    """The chain's AVCN:SBC probe, renamed 'SBC': hybridLFPy keys pop.output by
+    the probe class name, which reduce_groups reads as the generator label.
+    The PROXIMAL edges of the plain SBC_S113 (soma, dendrites, AIS; compartment
+    class != 'myelinatedaxon'): the stub beyond the AIS is dropped because the
+    SBC axon template (AVCN:SBCaxon) supplies it. The NEST-driven / LFP SBC
+    keep their whole-cell CurrentDipoleMoment.
     """
 
 
 def _build_sbc(side, n_cells, network_sim, output_dir, spec):
-    """ChainSBCPopulation: endbulb-driven, one whole-cell dipole recorded at the
-    soma (the SBC axon is truncated). Configuration from main_reconstruct_sbc.
+    """ChainSBCPopulation: endbulb-driven, the plain SBC_S113 (its axon is the
+    NeuroMorpho stub), spikes at the soma; recorded as the proximal edge group
+    (SBC probe), the axon coming from the SBC axon template
+    (sbc_axon.write_sbc_records). Configuration from main_reconstruct_sbc.
     """
     k_arr = np.array(K_YXL_SBC)
     x_pops = spec['input_pops'](side)
@@ -189,9 +198,10 @@ def _build_sbc(side, n_cells, network_sim, output_dir, spec):
 
     pop = ChainSBCPopulation(
         n_syn_per_pop=n_syn_per_pop,
-        axon_target=AXON_TARGET[side],      # unused by the truncated SBC axon,
-                                             # passed for parity with main_re-
-                                             # construct_sbc.py's own call
+        axon_target=AXON_TARGET[side],      # USED: set_rotations aligns the
+                                             # truncated SBC axon stub to the
+                                             # GBC->contra-MNTB chord, so the SBC
+                                             # orientation follows the MNTB position
         n_post_total=spec['n_total'],
         n_endbulbs=N_ENDBULBS_SBC,
         endbulb_weights=ENDBULB_WEIGHTS_SBC,
@@ -235,17 +245,13 @@ class principal(CurrentDipoleMoment):
     """Renamed CurrentDipoleMoment (see SBC): generator 'MNTB:principal'."""
 
 
-class calyx(CurrentDipoleMoment):
-    """Renamed CurrentDipoleMoment (see SBC): generator 'MNTB:calyx'."""
-
-
 def _build_mntb(side, n_cells, spikes_dir, meta, output_dir, spec):
-    """MNTB principal cell and calyx, both driven by the chained contralateral GBC.
+    """MNTB principal cell, driven by the chained contralateral GBC.
 
-    Two populations keyed by generator name, each with its own CachedNetwork.
-    The principal cell (ChainMNTBPopulation) emits MNTBC_{side} for the MSO/LSO
-    stage; the calyx emits nothing. Configuration from
-    main_reconstruct_{mntb,calyx}; delays MNTB_DELAYS and CALYX_DELAYS.
+    Returned keyed by generator name (the 'multi' stage layout). The principal
+    cell (ChainMNTBPopulation) emits MNTBC2MSO_{side} and MNTBC2LSO_{side}
+    (its two axon terminals) for the MSO/LSO stage. Configuration from
+    main_reconstruct_mntb (per-side hoc); delay MNTB_DELAYS.
     """
     x_pops = spec['input_pops'](side)
     gids = {X: [meta[X]['first_gid'], meta[X]['n_neurons']] for X in x_pops}
@@ -259,7 +265,7 @@ def _build_mntb(side, n_cells, spikes_dir, meta, output_dir, spec):
 
     common = dict(
         n_syn_per_pop=n_syn_per_pop,
-        # No random rotation: coherent mediolateral calyx dipoles, as in main_abr_mntb.
+        # No random rotation: anatomical orientation, as in main_abr_mntb.
         rand_rot_axis=[],
         simulationParams={'rec_imem': True},
         populationParams={
@@ -283,7 +289,7 @@ def _build_mntb(side, n_cells, spikes_dir, meta, output_dir, spec):
     principal_syn = ChainMNTBPopulation.PER_POP_SYN['GBC']
     principal_pop = ChainMNTBPopulation(
         y=f'MNTBprincipal_{side}',
-        cellParams={'morphology': MNTB_HOC, 'passive': False,
+        cellParams={'morphology': mntb_hoc(side), 'passive': False,
                     'v_init': C.MNTB_V_INIT, 'dt': DT, 'tstart': 0.,
                     'tstop': TSTOP, 'nsegs_method': None},
         probes=[principal(None)],
@@ -295,30 +301,17 @@ def _build_mntb(side, n_cells, spikes_dir, meta, output_dir, spec):
         **common,
     )
 
-    calyx_syn = CalyxPopulation.PER_POP_SYN['GBC']
-    calyx_pop = CalyxPopulation(
-        y=f'MNTBcalyx_{side}',
-        cellParams={'morphology': CALYX_HOC, 'passive': False,
-                    'v_init': C.MNTB_V_INIT, 'dt': DT, 'tstart': 0.,
-                    'tstop': TSTOP, 'nsegs_method': None},
-        probes=[calyx(None)],
-        POPULATIONSEED=46,          # = principal cells: calyx i on principal cell i
-        networkSim=_net(),
-        synDelayLoc=C.CALYX_DELAYS,  # chain params: zero, driven at heminode
-        J_yX=[calyx_syn['weight']],
-        tau_yX=[calyx_syn['tau2']],
-        **common,
-    )
-
-    return {'principal': principal_pop, 'calyx': calyx_pop}
+    return {'principal': principal_pop}
 
 
-class postsynaptic(CurrentDipoleMoment):
-    """Renamed CurrentDipoleMoment (see SBC): generator 'MSO:postsynaptic'."""
+class postsynaptic(ProximalDipoleMoment):
+    """Renamed ProximalDipoleMoment (see SBC): generator 'MSO:postsynaptic', the
+    per-cell PROXIMAL edge group (soma ... taper end; the axon template supplies
+    the rest)."""
 
 
-class synaptic(CurrentDipoleMoment):
-    """Renamed CurrentDipoleMoment (see SBC): generator 'LSO:synaptic'."""
+class synaptic(ProximalDipoleMoment):
+    """Renamed ProximalDipoleMoment (see SBC): generator 'LSO:synaptic'."""
 
 
 class _MergedNetworkSim:
@@ -326,7 +319,7 @@ class _MergedNetworkSim:
 
     A CachedNetwork reads one spike directory, and only `.nodes[X]` / `.dbs[X]`
     are read downstream, so merging those dicts is sufficient. The MSO inputs
-    live in three directories: this side's chain directory (SBC_ipsi, MNTBC),
+    live in three directories: this side's chain directory (SBC_ipsi, MNTBC2MSO),
     the other side's (SBC_contra) and the NEST cache (LNTBC).
     """
 
@@ -367,12 +360,12 @@ def _mso_network_builder(stem, cond_val, side, pic_file):
 
     own_dir = spike_io.chain_spikes_dir(stem, cond_val, side)
     net_own = _one_source_network(
-        own_dir, [f'SBC_{side}', f'MNTBC_{side}'],
+        own_dir, [f'SBC2MSOi_{side}', f'MNTBC2MSO_{side}'],
         f'run the chain SBC and MNTB stages for side {side} first')
 
     contra_dir = spike_io.chain_spikes_dir(stem, cond_val, contra_side)
     net_contra = _one_source_network(
-        contra_dir, [f'SBC_{contra_side}'],
+        contra_dir, [f'SBC2MSOc_{contra_side}'],
         f'run the chain SBC stage for side {contra_side} first')
 
     nest_dir = paths.spikes_dir_for(stem, cond_val, side)
@@ -399,7 +392,7 @@ def _lso_network_builder(stem, cond_val, side, pic_file):
     in the merged-network shape the Population expects."""
     own_dir = spike_io.chain_spikes_dir(stem, cond_val, side)
     net_own = _one_source_network(
-        own_dir, [f'SBC_{side}', f'MNTBC_{side}'],
+        own_dir, [f'SBC2LSO_{side}', f'MNTBC2LSO_{side}'],
         f'run the chain SBC and MNTB stages for side {side} first')
     merged = _MergedNetworkSim()
     merged.add(net_own)
@@ -408,18 +401,15 @@ def _lso_network_builder(stem, cond_val, side, pic_file):
 
 def _build_mso(side, n_cells, network_sim, output_dir, spec):
     """ChainMSOPopulation: contra/ipsi SBC excitation on the two dendrites,
-    MNTBC/LNTBC inhibition on the soma; one whole-cell dipole. Under a monaural
+    MNTBC/LNTBC inhibition on the soma; one proximal-group dipole. Under a monaural
     condition the columns driven by the silent ear are zeroed, as in main_abr.
+    The MNTB input is the MSO-terminal train (an MNTBC input, X_TYPE_ALIAS).
     """
     contra_side = 'R' if side == 'L' else 'L'
-    x_pops = [f'SBC_{contra_side}', f'SBC_{side}', f'MNTBC_{side}',
+    x_pops = [f'SBC2MSOc_{contra_side}', f'SBC2MSOi_{side}', f'MNTBC2MSO_{side}',
               f'LNTBC_{side}']
-    k_yxl_local = [row[:] for row in C.MSO_CONVERGENCE]
     side_cond = _side_condition(spec.get('_condition', 'binaural'), side)
-    _SILENCED = {'ipsilateral': (0, 2), 'contralateral': (1, 3)}
-    for col in _SILENCED.get(side_cond, ()):
-        for row in k_yxl_local:
-            row[col] = 0
+    k_yxl_local = silence_k_yxl(C.MSO_CONVERGENCE, side_cond, MSO_SILENCED)
     k_arr = np.array(k_yxl_local)
     n_syn_per_pop = {X: int(k_arr[:, j].sum()) for j, X in enumerate(x_pops)}
 
@@ -427,10 +417,11 @@ def _build_mso(side, n_cells, network_sim, output_dir, spec):
         n_syn_per_pop=n_syn_per_pop,
         y=f'MSO_{side}',
         cellParams={
-            'morphology': MSO_HOC, 'passive': False, 'v_init': C.MSO_V_INIT,
+            'morphology': MSO_HOC[side], 'passive': False,
+            'v_init': C.MSO_V_INIT,
             'dt': DT, 'tstart': 0., 'tstop': TSTOP, 'nsegs_method': None,
         },
-        rand_rot_axis=['z'],
+        rand_rot_axis=[],
         simulationParams={'rec_imem': True},
         populationParams={
             'number':   n_cells,
@@ -449,7 +440,7 @@ def _build_mso(side, n_cells, network_sim, output_dir, spec):
         X=x_pops,
         networkSim=network_sim,
         k_yXL=k_yxl_local,
-        synParams={'section': 'allsec', 'syntype': 'Exp2Syn'},
+        synParams={'section': MSO_SYN_SECTIONS, 'syntype': 'Exp2Syn'},
         synDelayLoc=C.MSO_DELAYS,            # chain params, not recon_core
         synDelayScale=[None] * len(x_pops),
         J_yX=C.MSO_J_YX,
@@ -460,16 +451,11 @@ def _build_mso(side, n_cells, network_sim, output_dir, spec):
 
 def _build_lso(side, n_cells, network_sim, output_dir, spec):
     """ChainLSOPopulation: ipsi SBC excitation on the dendrites, ipsi MNTBC
-    inhibition on the soma; one whole-cell dipole.
+    inhibition on the soma (the LSO-terminal train); one proximal-group dipole.
     """
-    x_pops = [f'SBC_{side}', f'MNTBC_{side}']
+    x_pops = [f'SBC2LSO_{side}', f'MNTBC2LSO_{side}']
     side_cond = _side_condition(spec.get('_condition', 'binaural'), side)
-    k_sbc, k_mntbc = C.LSO_CONVERGENCE[0]
-    if side_cond == 'ipsilateral':          # ipsi ear: keep SBC, drop MNTBC
-        k_mntbc = 0
-    elif side_cond == 'contralateral':      # contra ear: drop SBC, keep MNTBC
-        k_sbc = 0
-    k_yxl_local = [[k_sbc, k_mntbc]]
+    k_yxl_local = silence_k_yxl(C.LSO_CONVERGENCE, side_cond, LSO_SILENCED)
     k_arr = np.array(k_yxl_local)
     n_syn_per_pop = {X: int(k_arr[:, j].sum()) for j, X in enumerate(x_pops)}
 
@@ -517,7 +503,7 @@ NUCLEI = {
         n_total=C.N_GBC_TOTAL,
         seed=44,                            # as main_abr_avcn's gbc entries
         emits=True,
-        emit_label='GBC_{side}',
+        emit_labels=('GBC_{side}',),
         input_kind='anf',
         input_pops=lambda side: [f'ANF_{side}'],
         groups=tuple(ChainGBCPopulation.GROUPS),      # GBCsoma, GBCaxon
@@ -533,36 +519,38 @@ NUCLEI = {
         seed=45,                            # as main_reconstruct_sbc.py / the
                                             # 'sbc' entry of main_abr_avcn.py
         emits=True,
-        emit_label='SBC_{side}',
+        emit_labels=('SBC_{side}', 'SBC2MSOc_{side}', 'SBC2MSOi_{side}', 'SBC2LSO_{side}'),
         input_kind='anf',
         input_pops=lambda side: [f'ANF_{side}'],
-        groups=('SBC',),                    # one whole-cell dipole, no split
-        # One whole-cell dipole at the SBC atlas position (no measured centroid).
+        groups=('SBC',),                    # the proximal edge group (SBC probe)
+        # One dipole at the SBC atlas position (no measured centroid).
         has_centroid=False,
         rotation=C.ROTATION_AVCN,
         origin=C.SBC_POS_UM,
         settle_ms=min(C.GBC_DELAYS[0], C.SBC_DELAYS[0]),
+        # AVCN:SBC + AVCN:SBCaxon (the SBC axon template convolved with the
+        # emitted soma spikes), one run_id: sbc_axon.write_sbc_records.
+        sbc_axon_record=True,
     ),
     'MNTB': dict(
         record_nucleus='MNTB',
         build=_build_mntb,
-        multi=True,                        # two populations, not two edge-groups
+        multi=True,                        # populations keyed by generator name
         emit_generator='principal',        # the postsynaptic sink stands for MNTBC
         n_total=C.N_MNTB_TOTAL,
         emits=True,
-        emit_label='MNTBC_{side}',
+        # one train per axon terminal (ChainMNTBPopulation.SITES)
+        emit_labels=('MNTBC2MSO_{side}', 'MNTBC2LSO_{side}'),
         input_kind='chain',
         # First chained input: side L reads the contralateral GBC_R.
         input_pops=lambda side: [f'GBC_{"R" if side == "L" else "L"}'],
-        groups=('principal', 'calyx'),
+        groups=('principal',),
         has_centroid=False,                # co-located at the fixed atlas MNTB
                                             # position, as main_abr_mntb.py
         rotation=C.ROTATION_MNTB,
         origin=C.MNTB_POS_UM,
-        # Settling window: the GBC settling floor plus this generator's delay
-        # (0.3 ms principal, 0 ms calyx).
-        settle_ms=(min(C.GBC_DELAYS[0], C.SBC_DELAYS[0])
-                  + min(C.MNTB_DELAYS[0], C.CALYX_DELAYS[0])),
+        # Settling window: the GBC settling floor plus this generator's delay.
+        settle_ms=min(C.GBC_DELAYS[0], C.SBC_DELAYS[0]) + C.MNTB_DELAYS[0],
     ),
     'MSO': dict(
         record_nucleus='MSO',
@@ -573,21 +561,23 @@ NUCLEI = {
         # (this side's chain dir, the other side's, the NEST cache), so
         # network_builder replaces resolve_input.
         input_kind='mixed',
-        input_pops=lambda side: [f'SBC_{"R" if side == "L" else "L"}',
-                                 f'SBC_{side}', f'MNTBC_{side}',
+        input_pops=lambda side: [f'SBC2MSOc_{"R" if side == "L" else "L"}',
+                                 f'SBC2MSOi_{side}', f'MNTBC2MSO_{side}',
                                  f'LNTBC_{side}'],
         network_builder=_mso_network_builder,
         groups=('postsynaptic',),
+        axon_record=True,                   # + MSO:axon from the cells' spikes
         has_centroid=False,                 # fixed atlas MSO position
         rotation=C.ROTATION_MSO,
         origin=C.MSO_POS_UM,
+        remove_resting=True,                # axon loop DC, see remove_resting
         # Settling window: the earliest arrival over the active inputs
         # (SBC contra/ipsi, MNTBC; LNTBC has weight 0).
         settle_ms=min(
             min(C.GBC_DELAYS[0], C.SBC_DELAYS[0]) + C.MSO_DELAYS[0],
             min(C.GBC_DELAYS[0], C.SBC_DELAYS[0]) + C.MSO_DELAYS[1],
             (min(C.GBC_DELAYS[0], C.SBC_DELAYS[0])
-             + min(C.MNTB_DELAYS[0], C.CALYX_DELAYS[0])) + C.MSO_DELAYS[2],
+             + C.MNTB_DELAYS[0]) + C.MSO_DELAYS[2],
         ),
     ),
     'LSO': dict(
@@ -597,17 +587,19 @@ NUCLEI = {
         seed=43,                            # as main_abr_lso.py
         # Terminal stage, as the MSO.
         input_kind='mixed',
-        input_pops=lambda side: [f'SBC_{side}', f'MNTBC_{side}'],
+        input_pops=lambda side: [f'SBC2LSO_{side}', f'MNTBC2LSO_{side}'],
         network_builder=_lso_network_builder,
         groups=('synaptic',),
+        axon_record=True,                   # + LSO:axon, as the MSO
         has_centroid=False,                 # fixed atlas LSO position
         rotation=C.ROTATION_LSO,
         origin=C.LSO_POS_UM,
+        remove_resting=True,                # axon loop DC, as the MSO
         # Settling window: earliest arrival of SBC_ipsi and MNTBC_ipsi.
         settle_ms=min(
             min(C.GBC_DELAYS[0], C.SBC_DELAYS[0]) + C.LSO_DELAYS[0],
             (min(C.GBC_DELAYS[0], C.SBC_DELAYS[0])
-             + min(C.MNTB_DELAYS[0], C.CALYX_DELAYS[0])) + C.LSO_DELAYS[1],
+             + C.MNTB_DELAYS[0]) + C.LSO_DELAYS[1],
         ),
     ),
 }
@@ -659,7 +651,7 @@ def assert_full_n(spec, side, n_cells, no_emit):
         return
     n_total = spec['n_total']
     if n_cells != n_total:
-        label = spec['emit_label'].format(side=side)
+        label = '/'.join(l.format(side=side) for l in spec['emit_labels'])
         raise ValueError(
             f'{label}: simulated {n_cells} of {n_total} cells. A partial-N run '
             'must not emit spikes: the missing cells would be written as '
@@ -724,7 +716,10 @@ def project_and_save(spec, side, moments, centroids, output_dir):
     with h5py.File(os.path.join(output_dir, 'population_dipole.h5'), 'w') as f:
         for g, p_model in moments.items():
             p_model = np.asarray(p_model, dtype=float).copy()
-            p_model[:, :n_settle] = 0.0
+            if spec.get('remove_resting'):      # MSO, LSO: resting DC of the axon loop
+                p_model = mso_remove_resting(p_model, n_settle)
+            else:
+                p_model[:, :n_settle] = 0.0
             p_head = head_model.rotate_to_head(p_model, rotation)
             r_head = head_model.rotate_offset_to_head(centroids[g], rotation,
                                                       origin)
@@ -739,6 +734,35 @@ def project_and_save(spec, side, moments, centroids, output_dir):
     return p_heads, r_heads
 
 
+def write_records(spec, stem, cond_label, side, p_heads, r_heads, spikes, routes,
+                  n_cells, dipoles_dir):
+    """Write one stage's dipole records; returns their paths. Rank 0 only.
+
+    MSO/LSO (axon_record): the NEST-driven ABR's writer -- the axon record
+    (blanked over the same settle_ms) and the one proximal group, one run_id.
+    SBC (sbc_axon_record): sbc_axon.write_sbc_records -- AVCN:SBC (the proximal
+    group) and AVCN:SBCaxon (the cached template convolved with `spikes`, the
+    soma trains, blanked over settle_ms), one run_id and sbc_axon_model.
+    Otherwise one record per group ('binaural' for GBC, SBC, MNTB)."""
+    condition = spec.get('_condition', 'binaural')
+    if spec.get('axon_record'):
+        (g,) = spec['groups']
+        return list(write_nucleus_records(
+            stem, cond_label, spec['record_nucleus'], g, side, p_heads[g],
+            r_heads[g], spikes, routes, spec['n_total'], n_cells,
+            spec['settle_ms'], condition=condition, directory=dipoles_dir)[:2])
+    if spec.get('sbc_axon_record'):
+        (g,) = spec['groups']
+        return list(sbc_axon.write_sbc_records(
+            stem, cond_label, side, p_heads[g], r_heads[g], spikes,
+            spec['n_total'], n_cells, spec['settle_ms'], condition=condition,
+            directory=dipoles_dir))
+    return [save_dipole_record(stem, cond_label, spec['record_nucleus'], g, side,
+                               p_heads[g], r_heads[g], spec['n_total'], n_cells,
+                               SRATE, condition=condition, directory=dipoles_dir)
+            for g in spec['groups']]
+
+
 def emit(pop, spec, side, spikes_dir, timer):
     """Publish this population's spikes as GDF and update the metadata.
 
@@ -748,26 +772,27 @@ def emit(pop, spec, side, spikes_dir, timer):
     """
     import time
 
-    label = spec['emit_label'].format(side=side)
-    pop.EMIT_LABEL = label
+    labels = [l.format(side=side) for l in spec['emit_labels']]
     t0 = time.perf_counter()
-    meta = pop.emit_spikes(spikes_dir, spec['n_total'])      # every rank
+    metas = pop.emit_all(spikes_dir, spec['n_total'], labels)   # every rank
     elapsed = time.perf_counter() - t0
     if RANK != 0:
         return None
 
-    gdf = os.path.join(spikes_dir, f'spikes-{label}-0.gdf')
-    timer.record_gdf_io(os.path.getsize(gdf), elapsed)
+    for label in labels:
+        gdf = os.path.join(spikes_dir, f'spikes-{label}-0.gdf')
+        timer.record_gdf_io(os.path.getsize(gdf), elapsed / len(labels))
     # Merge under a lock: jobs of one stage share this directory and run
     # concurrently (spike_io.metadata_lock).
     with spike_io.metadata_lock(spikes_dir):
         existing = {}
         if os.path.exists(os.path.join(spikes_dir, 'metadata.json')):
             existing = spike_io.read_metadata(spikes_dir)
-        existing[label] = meta
+        existing.update(metas)
         spike_io.write_metadata(spikes_dir, existing)
-    print(f'[chain] emitted {meta["n_spikes"]} spikes for {label} -> {gdf}')
-    return meta
+    for label, meta in metas.items():
+        print(f'[chain] emitted {meta["n_spikes"]} spikes for {label}')
+    return metas
 
 
 # ---------------------------------------------------------------------------
@@ -798,9 +823,7 @@ def run_stage(nucleus, side, args):
     if args.expect_ranks is not None and SIZE != args.expect_ranks:
         raise RuntimeError(f'running on {SIZE} ranks but --expect-ranks '
                            f'{args.expect_ranks} was given')
-    mechs = check_mechanisms()
-    if RANK == 0:
-        print(f'[chain] mechanisms present: {mechs}')
+    check_mechanisms()
 
     dipoles_dir = paths.dipoles_dir_for(stem, cond_label,
                                         variant=C.CHAIN_VARIANT)
@@ -822,6 +845,15 @@ def run_stage(nucleus, side, args):
     with StageTimer(nucleus, side, stage=STAGE_OF[nucleus]) as timer:
         with timer.phase('setup'):
             drive_desc = None
+            if spec.get('sbc_axon_record'):
+                # The SBC axon template must exist BEFORE this stage's cells:
+                # its build deletes every NEURON section of its process, so a
+                # missing one is built in a subprocess (ensure_sbc_template),
+                # on rank 0, and only read after the run (write_sbc_records).
+                if RANK == 0:
+                    with abort_on_error():
+                        sbc_axon.ensure_sbc_template(side)
+                COMM.Barrier()
             if multi:
                 spikes_dir, meta = resolve_input(spec, stem, cond_val, side,
                                                 args.pic_file)
@@ -888,20 +920,28 @@ def run_stage(nucleus, side, args):
                 moments, centroids = reduce_groups(
                     pop, spec['groups'], timer,
                     has_centroid=spec.get('has_centroid', True))
+            # MSO/LSO: every cell's spikes at trunk_node[0], on rank 0 (and
+            # a GDF in output_dir at full N; none to the chain's spike dir).
+            # SBC: every cell's soma spikes, on rank 0 (the trains emit()
+            # writes to SBC_{side}). Collectives: every rank calls them.
+            if spec.get('axon_record'):
+                spikes = pop.collect_spikes(output_dir, n_cells)
+            elif spec.get('sbc_axon_record'):
+                spikes = pop.gather_spikes(n_cells)
+            else:
+                spikes = None
 
         result = None
         with timer.phase('project'):
             if RANK == 0:
-                p_heads, r_heads = project_and_save(spec, side, moments,
-                                                    centroids, output_dir)
-                # 'binaural' for GBC, SBC, MNTB; MSO/LSO take --condition.
-                records = [
-                    save_dipole_record(stem, cond_label, spec['record_nucleus'],
-                                       g, side, p_heads[g], r_heads[g],
-                                       spec['n_total'], n_cells, SRATE,
-                                       condition=spec['_condition'],
-                                       directory=dipoles_dir)
-                    for g in spec['groups']]
+                # rank-0 work before timer.write's collective: abort, not hang
+                with abort_on_error():
+                    p_heads, r_heads = project_and_save(spec, side, moments,
+                                                        centroids, output_dir)
+                    records = write_records(
+                        spec, stem, cond_label, side, p_heads, r_heads, spikes,
+                        None if multi else getattr(pop, 'routes', None),
+                        n_cells, dipoles_dir)
                 result = {'records': records, 'output_dir': output_dir,
                           'dipoles_dir': dipoles_dir}
 
@@ -911,8 +951,7 @@ def run_stage(nucleus, side, args):
                 # Always the chain's own directory: for ANF-driven nuclei spikes_dir
                 # is the NEST cache, whose GBC_/SBC_ files have the same names.
                 emit_dir = spike_io.chain_spikes_dir(stem, cond_val, side)
-                # Only the postsynaptic population emits (MNTB: 'principal'); the
-                # calyx has no downstream consumer.
+                # Only the postsynaptic population emits (MNTB: 'principal').
                 emit_pop = (pops[spec['emit_generator']] if multi else pop)
                 emitted = emit(emit_pop, spec, side, emit_dir, timer)
 

@@ -12,20 +12,25 @@ def srate_from_dt(dt_ms):
     return 1.0 / (dt_ms * 1e-3)
 
 
-def bandpass(signal, fs, lo=150., hi=None, order=4):
-    """Zero-phase Butterworth filter, applied row-wise to a (n, T) array.
+def bandpass(signal, fs, lo=100., hi=None, order=2, causal=True):
+    """Butterworth filter, applied row-wise to a (n, T) array.
 
-    hi=None gives a high-pass at lo. Zero phase keeps peak latencies unshifted.
-    The filter is linear, so filtered sources can be summed afterwards.
+    hi=None gives a high-pass at lo. causal=True (default; params.BAND_CAUSAL)
+    filters forward only (sosfilt), like a recording amplifier; causal=False is
+    zero-phase (sosfiltfilt: no latency shift, but it smears large components
+    backwards in time). Defaults = params.BAND_DEFAULT[0] / BAND_ORDER /
+    BAND_CAUSAL. The filter is linear, so filtered sources can be summed
+    afterwards.
     """
     if hi is None:
         sos = scipy.signal.butter(order, lo, btype='high', fs=fs, output='sos')
     else:
         sos = scipy.signal.butter(order, [lo, hi], btype='band', fs=fs, output='sos')
+    f = scipy.signal.sosfilt if causal else scipy.signal.sosfiltfilt
     signal = np.asarray(signal, dtype=float)
     if signal.ndim == 1:
-        return scipy.signal.sosfiltfilt(sos, signal)
-    return np.stack([scipy.signal.sosfiltfilt(sos, row) for row in signal])
+        return f(sos, signal)
+    return np.stack([f(sos, row) for row in signal])
 
 
 def derive(V, electrode_names, kind='Cz-M1'):

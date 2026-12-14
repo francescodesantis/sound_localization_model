@@ -27,6 +27,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from recon_core.physics import boundary_dipole as bd, head_model, line_dipole as ld
+from recon_core.physics.axon_template import population_dipole, spike_histogram  # noqa: F401
 from recon_core.config import head_geometry as hg, params as P
 from recon_core.utils import paths
 from recon_core.utils.io_utils import save_dipole_record
@@ -316,23 +317,14 @@ def build_template(n_bins=None, side='R', force=False, fiber_diam=None):
             return f['d'][()], f['r'][()], float(f['srate'][()])
 
     imem, xs, vterm = _run_template_sim(side, stim=True, fiber_diam=fiber_diam)
-    print(f'ANF template [{side}]: T={imem.shape[1]} samples '
-          f'(expected ~{TEMPLATE_MS / P.DT:.1f})')
-
     # A synaptic drive conserves charge: assert it rather than enforce it.
     resid = np.abs(imem.sum(axis=0)).max()
-    print(f'ANF template [{side}]: charge-conservation residual, stim run '
-          f'(synaptic drive, no correction applied) = {resid:.3e} nA '
-          f'(n_seg={imem.shape[0]})')
     if resid > CHARGE_RESIDUAL_TOL:
         raise RuntimeError(
             f'ANF template [{side}]: charge not conserved: '
             f'max |sum_k i_k(t)| = {resid:.3e} nA > tol {CHARGE_RESIDUAL_TOL:.0e} nA. '
-            'A synaptic drive should conserve charge on its own (residual '
-            'measured ~7e-13 nA in validation); this size of violation means '
-            'something is again injecting current the membrane model does not '
-            'see (e.g. a reintroduced IClamp), and must NOT be papered over '
-            'by smearing it across segments -- fix the drive instead.')
+            'A synaptic drive conserves charge; something injects current '
+            'the membrane model does not see (e.g. an IClamp).')
 
     # Baseline run: same cell, no synaptic event (the v_init relaxation).
     imem_base, xs_base, _ = _run_template_sim(side, stim=False,
@@ -343,8 +335,6 @@ def build_template(n_bins=None, side='R', force=False, fiber_diam=None):
             'the stim run (shape or arc-length positions differ) -- cannot '
             'debias against a mismatched cell build.')
     resid_base = np.abs(imem_base.sum(axis=0)).max()
-    print(f'ANF template [{side}]: charge-conservation residual, baseline '
-          f'run (no synapse) = {resid_base:.3e} nA')
     if resid_base > CHARGE_RESIDUAL_TOL:
         raise RuntimeError(
             f'ANF template [{side}]: baseline run charge not conserved: '
@@ -382,17 +372,9 @@ def build_template(n_bins=None, side='R', force=False, fiber_diam=None):
     _, _, j_iax_base = junction_axial_currents(imem_base, xs, side)
     j_iax = j_iax_stim - j_iax_base
     _LAST_JUNCTION['v'] = {'names': j_names, 'arcs_um': j_arcs, 'i_ax': j_iax}
-    for n, a, row in zip(j_names, j_arcs, j_iax):
-        k = int(np.argmax(np.abs(row)))
-        print(f'ANF template [{side}]: junction {n:9s} arc {a / 1e3:6.3f} mm  '
-              f'peak |I_ax| {np.abs(row[k]):.4g} nA at {k * P.DT:.3f} ms')
 
     init_sample = ap_init_samples(vterm)
     _LAST_AP_INIT['n'] = init_sample
-    print(f'ANF template [{side}]: AP initiates at the terminal on sample '
-          f'{init_sample} ({init_sample * P.DT:.3f} ms; NetStim fired at '
-          f'{ANF_STIM_START_MS:.3f} ms) -- this is the registration offset '
-          'population_dipole is read at (see ap_init_samples).')
 
     with h5py.File(path, 'w') as f:
         f.create_dataset('ap_init_sample', data=init_sample)
@@ -410,318 +392,15 @@ def build_template(n_bins=None, side='R', force=False, fiber_diam=None):
                                            'z=inferosuperior',
                        content=TEMPLATE_CONTENT_VERSION)
     _LAST_WHOLE['p'] = p_whole
-    print(f'ANF template saved → {path}  K={n_bins} T={d.shape[2]}  '
-          f'(debiased: peak|p_stim|={np.abs(p_whole_stim).max():.3e}, '
-          f'peak|p_base|={np.abs(p_whole_base).max():.3e}, '
-          f'peak|p_debiased|={np.abs(p_whole).max():.3e} nA.um)')
+    print(f'ANF template saved -> {path}  K={n_bins} T={d.shape[2]}')
     return d, r, srate
 
 
 # ---------------------------------------------------------------------------
 # Population: convolve the template with the spike histogram
 # ---------------------------------------------------------------------------
-# All fibres share one morphology and trajectory, so their spikes are summed
-# into one histogram before convolving with the template.
-def spike_histogram(gdf_path, n_t, dt_ms):
-    """All fibres' spikes -> one (n_t,) count histogram at the pipeline's DT."""
-    arr = np.loadtxt(gdf_path)
-    if arr.size == 0:
-        return np.zeros(n_t)
-    times = np.atleast_2d(arr)[:, 1]
-    idx = np.round(times / dt_ms).astype(int)
-    idx = idx[(idx >= 0) & (idx < n_t)]
-    hist = np.zeros(n_t)
-    np.add.at(hist, idx, 1.0)
-    return hist
-
-
-def population_dipole(d, hist, shift_samples=0):
-    """(K,3,T_ap) template * (T,) histogram -> (K,3,T) population dipole.
-
-    shift_samples registers the template that many samples earlier relative to
-    the histogram tick; responses that would fall before t = 0 are dropped.
-    """
-    n_t = len(hist)
-    n_pad = n_t + d.shape[2]
-    out = np.zeros((d.shape[0], 3, n_t))
-    H = np.fft.rfft(hist, n=n_pad)
-    for k in range(d.shape[0]):
-        for c in range(3):
-            D = np.fft.rfft(d[k, c], n=n_pad)
-            full = np.fft.irfft(D * H, n=n_pad)
-            out[k, c] = full[shift_samples:shift_samples + n_t]
-    return out
-
-
-def _run_direct_fibre(train, side, n_bins):
-    """Simulate one fibre driven at exactly `train` (ms) -> (d (K,3,T), r (K,3)),
-    binned as build_template does. The cell is built and released within the call.
-    """
-    sys.path.insert(0, _MODELS)
-    import anf_model                                     # noqa: WPS433
-    import anf_biophysics                                # noqa: WPS433
-    from neuron import h                                 # noqa: WPS433
-
-    _cell = anf_model.build_anf()          # keep alive -- see build_template
-    anf_biophysics.decorate_anf()
-
-    h.load_file('stdrun.hoc')
-    h.celsius = P.BODY_TEMPERATURE_C
-
-    # One synaptic event per spike time, offset by ANF_STIM_START_MS as in the
-    # template so both paths share the same time origin.
-    periph = [s for s in h.allsec() if s.name().startswith('peripheral')][0]
-    syn = h.Exp2Syn(periph(0.05))
-    syn.tau1, syn.tau2, syn.e = ANF_SYN_TAU1, ANF_SYN_TAU2, ANF_SYN_E
-    train_drive = np.asarray(train, dtype=float) + ANF_STIM_START_MS
-    _vec = h.Vector(train_drive)
-    _nc, _keep_ns, _vs = [], [], None
-    if hasattr(h, 'VecStim'):
-        _vs = h.VecStim()
-        _vs.play(_vec)
-        _nc = [h.NetCon(_vs, syn)]
-    else:                       # no VecStim compiled: one NetStim per spike
-        for t0 in train_drive:
-            ns = h.NetStim()
-            ns.number, ns.start, ns.noise = 1, float(t0), 0.0
-            _nc.append(h.NetCon(ns, syn))
-            _keep_ns.append(ns)
-    for nc in _nc:
-        nc.weight[0] = ANF_SYN_WEIGHT
-        nc.delay = 0.0
-
-    segs, xs = [], []
-    for sec in h.allsec():
-        x0 = h.x3d(0, sec=sec)
-        for seg in sec:
-            segs.append(seg)
-            xs.append(x0 + seg.x * sec.L)
-    xs = np.asarray(xs)
-    h.cvode.use_fast_imem(True)
-    recs = [h.Vector().record(seg._ref_i_membrane_) for seg in segs]
-    h.steps_per_ms = 1.0 / P.DT      # see build_template: dt alone is a no-op
-    h.dt = P.DT
-    h.tstop = P.TSTOP
-    h.finitialize(P.ANF_V_INIT)
-    h.run()
-
-    if abs(h.dt - P.DT) > 1e-12:
-        raise RuntimeError(
-            f'h.dt after run() = {h.dt!r}, expected {P.DT!r}: NEURON did not '
-            'honour the requested timestep.')
-
-    imem = np.array([np.asarray(v) for v in recs])
-    resid = float(np.abs(imem.sum(axis=0)).max())
-    if resid > CHARGE_RESIDUAL_TOL:
-        # Early warning; the identity assertion below is the gate.
-        raise RuntimeError(
-            f'direct-simulation imem does not conserve charge: {resid:.3e} nA '
-            f'> tol {CHARGE_RESIDUAL_TOL:.3e} nA. '
-            'Do NOT subtract the mean -- fix the drive.')
-    pos = segment_positions(xs, side)          # by arc length, not by index
-    d, r = ld.bin_to_dipoles(imem, pos, n_bins)
-    # Bin-sum identity on the returned array.
-    p_whole = ld.whole_cell_dipole(imem, pos)
-    _assert_bin_identity(d, p_whole, 'direct-simulation fibre')
-    return d, r
-
-
-# ---------------------------------------------------------------------------
-# ---------------------------------------------------------------------------
-# Validation helpers: does the two-spike response superpose (the population
-# convolution's assumption)? Answered within one simulation path.
-# ---------------------------------------------------------------------------
-FIRE_RATIO_THRESHOLD = 0.5
-#: Second-event excess (relative to a single-spike peak) above which the second
-#: event counts as a propagating AP; the measured ratio jumps 0.2 -> 1.0 in one
-#: sample step, so any value in (0.2, 1.0) is equivalent.
-
-#: Minimum inter-spike interval of the busiest fibre of the 70 dB click, ms.
-BUSIEST_FIBRE_MIN_ISI_MS = 1.92
-
-#: Inter-spike intervals swept, ms: from the absolute refractory period to 8 ms.
-SUPERPOSITION_DELTAS_MS = (0.5, 0.7, 1.0, 1.5, 2.0, 3.0, 5.0, 8.0)
-
-#: Larger intervals at which the nonlinearity has decayed (6.2% at 20 ms).
-SUPERPOSITION_SANITY_DELTAS_MS = (15.0, 20.0)
-
-
-def superposition_nonlinearity(deltas_ms=SUPERPOSITION_DELTAS_MS, t0=2.0,
-                                side='L', n_bins=None):
-    """One fibre, one simulation path: does the two-spike response add?
-
-    R1 = response to [t0]; R2 = response to [t0, t0 + Δ], Δ snapped to a whole
-    number of samples; nonlinearity = max|R2 - (R1 + R1 shifted by Δ)| / max|R1|.
-    `fired` reports whether the second event produced a propagating AP.
-    Returns one dict per Δ.
-    """
-    n_bins = P.ANF_N_BINS if n_bins is None else n_bins
-    d1, _r1 = _run_direct_fibre([t0], side, n_bins)
-    p1 = d1.sum(axis=0)                     # (3, T) whole-cell dipole
-    peak1 = float(np.abs(p1).max())
-
-    out = []
-    for delta_req in deltas_ms:
-        n = int(round(delta_req / P.DT))
-        delta_ms = n * P.DT                 # SNAPPED -- exact P.DT multiple
-        d2, _r2 = _run_direct_fibre([t0, t0 + delta_ms], side, n_bins)
-        p2 = d2.sum(axis=0)
-
-        n_common = min(p1.shape[1], p2.shape[1])
-        p1c, p2c = p1[:, :n_common], p2[:, :n_common]
-
-        p1_shifted = np.zeros_like(p1c)
-        if n < n_common:
-            p1_shifted[:, n:] = p1c[:, :n_common - n]
-        p2_pred = p1c + p1_shifted
-
-        nonlin = float(np.abs(p2c - p2_pred).max() / peak1)
-        excess_ratio = float(np.abs(p2c - p1c).max() / peak1)
-        out.append(dict(delta_requested_ms=float(delta_req),
-                         delta_ms=float(delta_ms), delta_samples=n,
-                         nonlinearity=nonlin, fired=excess_ratio > FIRE_RATIO_THRESHOLD,
-                         second_event_excess_ratio=excess_ratio))
-    return out
-
-
-def find_min_firing_delta_samples(t0=2.0, side='L', n_bins=None,
-                                   n_lo=1, n_hi=None):
-    """Shortest inter-spike interval (in samples) at which a second event still
-    fires a propagating AP, by binary search (the response is monotone in Δ).
-    """
-    n_bins = P.ANF_N_BINS if n_bins is None else n_bins
-    n_hi = n_hi if n_hi is not None else int(round(2.0 / P.DT))
-
-    d1, _r1 = _run_direct_fibre([t0], side, n_bins)
-    p1 = d1.sum(axis=0)
-    peak1 = float(np.abs(p1).max())
-
-    def fired_at(n):
-        d2, _r2 = _run_direct_fibre([t0, t0 + n * P.DT], side, n_bins)
-        p2 = d2.sum(axis=0)
-        n_common = min(p1.shape[1], p2.shape[1])
-        excess = float(np.abs(p2[:, :n_common] - p1[:, :n_common]).max())
-        return excess / peak1 > FIRE_RATIO_THRESHOLD
-
-    if fired_at(n_lo):
-        return n_lo
-    if not fired_at(n_hi):
-        raise RuntimeError(
-            f'no propagating second AP found even at delta={n_hi * P.DT:.3f} '
-            'ms -- widen n_hi before trusting this search.')
-    lo, hi = n_lo, n_hi
-    while hi - lo > 1:
-        mid = (lo + hi) // 2
-        hi, lo = (mid, lo) if fired_at(mid) else (hi, mid)
-    return hi
-
-
-def _align_sup_norm(a, b):
-    """Cross-correlation-aligned sup-norm of a vs b, and the lag in samples."""
-    a = np.asarray(a, dtype=float)
-    b = np.asarray(b, dtype=float)
-    n = min(len(a), len(b))
-    a, b = a[:n], b[:n]
-    corr = np.correlate(a - a.mean(), b - b.mean(), mode='full')
-    lag = int(corr.argmax() - (n - 1))       # b shifted by +lag aligns to a
-    if lag >= 0:
-        a_ov, b_ov = a[lag:], b[:n - lag]
-    else:
-        a_ov, b_ov = a[:n + lag], b[-lag:]
-    return float(np.abs(a_ov - b_ov).max()), lag
-
-
-def _compare_train(train, d, r, srate, side):
-    """One spike train through both paths (template convolution, direct
-    simulation) -> dict of errors relative to the direct path:
-    raw_sup (whole-cell dipole), band_err (band-passed Cz), shift_err and
-    shift_lag (Cz after cross-correlation alignment), peak, cz_peak.
-    """
-    n_bins = d.shape[0]
-    n_t = int(round(P.TSTOP / P.DT)) + 1
-
-    # Histogram tick placed with the same round(t/DT) convention NEURON's event
-    # queue applies to the template's own event.
-    _K0 = int(round(ANF_STIM_START_MS / P.DT))
-    hist = np.zeros(n_t)
-    idx = np.round((np.asarray(train) + ANF_STIM_START_MS) / P.DT).astype(int) - _K0
-    np.add.at(hist, idx[(idx >= 0) & (idx < n_t)], 1.0)
-    p_conv = population_dipole(d, hist)                        # (K,3,n_t)
-
-    d_direct, r_direct = _run_direct_fibre(train, side, n_bins)  # (K,3,T)
-
-    n = min(p_conv.shape[2], d_direct.shape[2])
-    p_conv, d_direct = p_conv[:, :, :n], d_direct[:, :, :n]
-
-    # Raw sup-norm of the whole-cell dipole (diagnostic).
-    p_conv_whole = p_conv.sum(axis=0)
-    p_direct_whole = d_direct.sum(axis=0)
-    peak = float(np.abs(p_direct_whole).max())
-    raw_sup = float(np.abs(p_conv_whole - p_direct_whole).max() / peak)
-
-    # Band-passed Cz trace, each bin projected from its own position.
-    sources = ([('conv', p_conv[k], r[k]) for k in range(n_bins)] +
-               [('direct', d_direct[k], r_direct[k]) for k in range(n_bins)])
-    out = head_model.superpose_sources(
-        sources, hg.ABR_ELECTRODES, srate,
-        lo=P.BAND_DEFAULT[0], hi=P.BAND_DEFAULT[1])
-    cz = hg.ABR_ELECTRODES.index('Cz')
-    cz_conv, cz_direct = out['conv'][cz], out['direct'][cz]
-    cz_peak = float(np.abs(cz_direct).max())
-    band_err = float(np.abs(cz_conv - cz_direct).max() / cz_peak)
-
-    # --- shift-tolerant: same two Cz traces, aligned by cross-correlation.
-    shift_diff, shift_lag = _align_sup_norm(cz_conv, cz_direct)
-    shift_err = float(shift_diff / cz_peak)
-
-    return dict(n_spikes=len(train), peak=peak, cz_peak=cz_peak,
-                raw_sup=raw_sup, band_err=band_err,
-                shift_err=shift_err, shift_lag=shift_lag)
-
-
-def refractoriness_error(side='L', pic_file=None, angle=0):
-    """Direct simulation of the busiest real fibre vs its template convolution.
-
-    CONTROL is the fibre's first spike alone (no refractoriness possible); BUSY
-    is its full train. The refractoriness cost is BUSY's excess over CONTROL.
-    """
-    from LFP_reconstruction.main_reconstruct import _extract_spikes
-
-    pic_file = paths.resolve_pic(pic_file)
-    stem = paths.pic_stem(pic_file)
-    _extract_spikes(angle, side, pic_file=pic_file)
-    gdf = os.path.join(paths.spikes_dir_for(stem, angle, side),
-                       f'spikes-ANF_{side}-0.gdf')
-    arr = np.atleast_2d(np.loadtxt(gdf))
-    ids, times = arr[:, 0].astype(int), arr[:, 1]
-    busiest = np.bincount(ids).argmax()
-    train = np.sort(times[ids == busiest])
-
-    d, r, srate = build_template(P.ANF_N_BINS, side)
-
-    control_train = train[:1]                 # one spike: zero refractoriness
-    print(f'refractoriness_error [{side}]: busiest fibre id={busiest}, '
-          f'{len(train)} spikes (control: 1 isolated spike from the same '
-          'fibre, zero possible refractoriness)')
-    control = _compare_train(control_train, d, r, srate, side)
-    busy = _compare_train(train, d, r, srate, side)
-
-    def _pair(label, key):
-        c, b = control[key] * 100, busy[key] * 100
-        print(f'  {label}: control={c:.2f}%  busy={b:.2f}%  excess={b - c:.2f}%')
-
-    print(f'  peak |p_direct| whole-cell (nA.um): control={control["peak"]:.3e}  '
-          f'busy={busy["peak"]:.3e}')
-    print(f'  peak Cz |p_direct| band-passed (uV): control={control["cz_peak"]:.3e}  '
-          f'busy={busy["cz_peak"]:.3e}')
-    _pair('raw sup-norm        [DIAGNOSTIC, NOT gated -- sub-sample alignment noise]',
-          'raw_sup')
-    _pair('band-passed Cz sup-norm   [THE GATE, P.BAND_DEFAULT]', 'band_err')
-    _pair('shift-aligned Cz sup-norm [reported, NOT gated]', 'shift_err')
-    print(f'  shift-alignment lag (samples): control={control["shift_lag"]}  '
-          f'busy={busy["shift_lag"]}')
-
-    return dict(busiest_id=int(busiest), control=control, busy=busy)
+# spike_histogram / population_dipole live in recon_core/physics/axon_template.py
+# (shared with the MSO/LSO lemniscal-axon template); imported here.
 
 
 def run_side(args, side):

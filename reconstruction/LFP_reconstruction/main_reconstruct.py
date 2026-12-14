@@ -8,6 +8,13 @@
 
 Outputs: RESULTS/lfp_tmp/output_<stem>_<stimulus>_<side>/ (PointSourcePotential_sum.h5,
 figures/mso_lfp_reconstruction.png, figures/mso_lfp_single_cells.png).
+
+Every segment of the CUT cell contributes, the trunk stub and its sealed end
+included (a point-source potential cannot be split by edges like the ABR's
+ProximalDipoleMoment): the sealed end is a near-field source with no anatomical
+counterpart. The lemniscal axon beyond it is a far-field source,
+millimetres from the probe, so the LFP has no axon record; the cells' spikes
+at trunk_node[0] are written as spikes-MSO_<side>-0.gdf (full N only).
 """
 
 import os
@@ -16,12 +23,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
-import lfpykit.models as lfpykit_models
 import hybridLFPy
 
 from recon_core.config import params as P
 from recon_core.utils import paths
-from recon_core.physics.population import ReconstructionPopulation
+from recon_core.physics.population import ReconstructionPopulation, PointSourcePotential
+from recon_core.physics.axon_template import ROUTES as AXON_ROUTES
+from NEURON_chain.emitter import AxonSpikeRecorderMixin
 from LFP_reconstruction import figures
 from recon_core.utils.mpi_utils import (COMM, RANK, broadcast_from_root,
                                   load_mechanisms, set_temperature)
@@ -29,7 +37,63 @@ from recon_core.utils.mpi_utils import (COMM, RANK, broadcast_from_root,
 load_mechanisms(paths.MSO_MODELS_DIR)
 set_temperature(P.BODY_TEMPERATURE_C)
 
-HOC_FILE = os.path.join(paths.MSO_MODELS_DIR, 'mso_model.hoc')
+# Per side: the left cell is the model-y mirror of the right one, because the
+# axon breaks the y symmetry ROTATION_MSO['L'] relies on. File names are owned
+# by the generator, build_mso_axon.HOC.
+sys.path.insert(0, paths.MSO_MODELS_DIR)
+from build_mso_axon import HOC as _MSO_HOC_NAMES                 # noqa: E402
+HOC_BY_SIDE = {s: os.path.join(paths.MSO_MODELS_DIR, f)
+               for s, f in _MSO_HOC_NAMES.items()}
+HOC_FILE = HOC_BY_SIDE['R']
+# Synapses land on the soma and dendrites only, never on the axon that runs
+# through the lateral-dendrite and soma depth bands (LFPy substring match).
+SYN_SECTIONS = ['soma', 'dend']
+
+
+#: Monaural conditions silence the inputs driven by the absent ear: the
+#: k_yXL columns zeroed per side condition ('ipsilateral': only this side's
+#: ear plays; 'contralateral': only the other one). Columns follow the MSO
+#: input order [SBC_contra, SBC_ipsi, MNTBC_ipsi, LNTBC_ipsi]: SBC_contra and
+#: MNTBC are driven by the contra ear, SBC_ipsi and LNTBC by the ipsi ear.
+#: The one table every MSO pipeline (NEST-driven ABR, LFP, chain) uses.
+MSO_SILENCED = {'ipsilateral': (0, 2), 'contralateral': (1, 3)}
+
+
+def silence_k_yxl(k_rows, side_cond, silenced):
+    """Copy of the k_yXL table k_rows (rows = layers, columns = inputs) with
+    the columns silenced[side_cond] set to 0; 'binaural' (or any condition
+    not in `silenced`) leaves it unchanged. The input list itself is never
+    changed, so synapse placement is unaffected (population.synapse_rng)."""
+    out = [list(row) for row in k_rows]
+    for col in silenced.get(side_cond, ()):
+        for row in out:
+            row[col] = 0
+    return out
+
+
+def remove_resting(data, n_rest, blank=True):
+    """Subtract the cell's resting DC from an MSO or LSO record (channels, T).
+
+    The axon gives every MSO and LSO cell a resting soma->axon current loop, i.e. a DC
+    dipole / potential, and with a fixed orientation it adds coherently across
+    cells. It is a DC term and the ABR is AC-coupled, so it is removed rather
+    than kept: the value at the last pre-stimulus sample, n_rest - 1, is
+    subtracted from the whole record. blank=True also zeroes the n_rest
+    pre-stimulus samples (the settling transient), as the ABR pipelines did.
+    """
+    data = np.asarray(data, dtype=float)
+    out = data - data[:, n_rest - 1:n_rest]
+    if blank:
+        out[:, :n_rest] = 0.0
+    return out
+
+
+# Pre-stimulus window: the earliest arrival over the active MSO inputs, SBC
+# (ANFs2SBCs + SBC->MSO) or MNTBC (ANFs2GBCs + GBCs2MNTBCs + MNTB->MSO).
+# LNTBC has weight 0.
+_D = P.BRAINSTEM.SYN_DELAYS
+SETTLE_MS = min(_D.ANFs2SBCs + min(P.MSO_DELAYS[0], P.MSO_DELAYS[1]),
+                _D.ANFs2GBCs + _D.GBCs2MNTBCs + P.MSO_DELAYS[2])
 
 # Module-level aliases kept because ABR_reconstruction/main_abr.py and the figure
 # scripts import the MSO geometry from here.
@@ -58,8 +122,9 @@ FIGURE_STYLE = figures.FigureStyle(name='MSO', file_prefix='mso')
 # ---------------------------------------------------------------------------
 # MSOPopulation subclass
 # ---------------------------------------------------------------------------
-class MSOPopulation(ReconstructionPopulation):
-    """MSO: bipolar dendrites, each driven by one ear.
+class MSOPopulation(AxonSpikeRecorderMixin, ReconstructionPopulation):
+    """MSO: bipolar dendrites, each driven by one ear. Every cell's spikes are
+    recorded at trunk_node[0] (AxonSpikeRecorderMixin), for the axon template.
 
     The tonotopic range can be narrowed to a frequency band
     (--mso-freq-min/max), which restricts both the presynaptic window and the
@@ -69,14 +134,21 @@ class MSOPopulation(ReconstructionPopulation):
 
     PER_POP_SYN = P.MSO_SYNAPSES
     N_POST_TOTAL = N_MSO_TOTAL
-    # The MSO's inhibitory inputs use hybridLFPy's layer indices unchanged, so
-    # its empty layers must still reach insert_synapses.
+    PRESETTLE_MS = P.MSO_PRESETTLE_MS
+    # Placement is by section name (select_synapse_idx), keyed on the layer
+    # index, so empty layers must still reach insert_synapses.
     SKIP_EMPTY_LAYERS = False
 
     def __init__(self, n_syn_per_pop=None, mso_idx_lo=0, mso_idx_hi=None, **kwargs):
         self.mso_idx_lo = mso_idx_lo
         self.mso_idx_hi = mso_idx_hi if mso_idx_hi is not None else N_MSO_TOTAL - 1
         super().__init__(n_syn_per_pop=n_syn_per_pop, **kwargs)
+
+    @property
+    def routes(self):
+        """Route of every simulated cell: the MSO axon has one."""
+        (route,) = AXON_ROUTES['MSO']
+        return [route] * self.POPULATION_SIZE
 
     def post_index(self, cellindex):
         """Map the sampled cell onto [mso_idx_lo, mso_idx_hi], not the whole nucleus."""
@@ -86,30 +158,33 @@ class MSOPopulation(ReconstructionPopulation):
         span = self.mso_idx_hi - self.mso_idx_lo
         return self.mso_idx_lo + int(round(cellindex * span / (n_sim - 1)))
 
-    def select_synapse_idx(self, cell, pop_type, idx, layer):
-        """Excitation is spread over the dendrite with a distal bias.
+    def select_synapse_idx(self, cell, pop_type, idx, layer, rng):
+        """Place by section name, not by depth.
 
-        Each SBC synapse lands on a segment of this layer's depth band with a
-        probability proportional to its distance from the soma, reproducing the
-        distal-dominant endbulb distribution. Inhibition keeps the default
-        somatic placement.
+        The somas spread over z, so the absolute z bands of MSO_LAYERS would
+        put inputs on the wrong dendrite. `layer` only selects the target
+        section (P.MSO_LAYER_SECTIONS): contra SBC -> dend_medial, ipsi SBC ->
+        dend_lateral, inhibition -> soma. SBC synapses sit on a segment of the
+        section with probability proportional to its distance from the soma
+        (distal-dominant endbulbs); inhibition is uniform over the soma.
         """
-        if pop_type != 'SBC' or len(idx) == 0:
+        if len(idx) == 0:
             return idx
-        z_lo, z_hi = min(self.layerBoundaries[layer]), max(self.layerBoundaries[layer])
-        z_mid = cell.z.mean(axis=1)
-        layer_segs = np.where((z_mid >= z_lo) & (z_mid <= z_hi))[0]
+        segs = cell.get_idx(section=P.MSO_LAYER_SECTIONS[layer])
+        if pop_type != 'SBC':
+            return rng.choice(segs, size=len(idx),
+                              replace=True).astype('int32')
         soma_segs = cell.get_idx('soma')
         soma_mid = np.array([cell.x[soma_segs].mean(), cell.y[soma_segs].mean(),
                              cell.z[soma_segs].mean()])
-        seg_mids = np.column_stack([cell.x[layer_segs].mean(axis=1),
-                                    cell.y[layer_segs].mean(axis=1),
-                                    cell.z[layer_segs].mean(axis=1)])
+        seg_mids = np.column_stack([cell.x[segs].mean(axis=1),
+                                    cell.y[segs].mean(axis=1),
+                                    cell.z[segs].mean(axis=1)])
         dist = np.linalg.norm(seg_mids - soma_mid, axis=1)
         total = dist.sum()
         weights = dist / total if total > 0 else np.ones(len(dist)) / len(dist)
-        return np.random.choice(layer_segs, size=len(idx), p=weights,
-                                replace=True).astype('int32')
+        return rng.choice(segs, size=len(idx), p=weights,
+                          replace=True).astype('int32')
 
     def draw_rand_pos(self, radius_x=ELLIPSE_RADIUS_X, radius_y=ELLIPSE_RADIUS_Y,
                       z_min=0.0, z_max=0.0, min_cell_interdist=1.0, **kwargs):
@@ -146,7 +221,6 @@ class MSOPopulation(ReconstructionPopulation):
 # ---------------------------------------------------------------------------
 def main():
     import argparse
-    import random
     parser = argparse.ArgumentParser(description='MSO LFP reconstruction')
     parser.add_argument('--pic-file', type=str,  default=None,
                         dest='pic_file',
@@ -201,12 +275,8 @@ def main():
     # inputs of the absent ear (as in main_abr.py::_side_condition).
     X_pops = [f'SBC_{contra_side}', f'SBC_{side}',
               f'MNTBC_{side}', f'LNTBC_{side}']
-    k_yxl_local = [row[:] for row in P.MSO_CONVERGENCE]
     # Monaural: zero the columns of the inputs driven by the silent ear.
-    _SILENCED = {'ipsilateral': (0, 2), 'contralateral': (1, 3)}
-    for col in _SILENCED.get(args.condition, ()):
-        for row in k_yxl_local:
-            row[col] = 0
+    k_yxl_local = silence_k_yxl(P.MSO_CONVERGENCE, args.condition, MSO_SILENCED)
     j_yx_local      = P.MSO_J_YX
     tau_yx_local    = P.MSO_TAU_YX
     syn_delay_loc   = P.MSO_DELAYS
@@ -233,7 +303,8 @@ def main():
         GIDs={X: [meta[X]['first_gid'], meta[X]['n_neurons']] for X in X_pops},
         X=X_pops,
     )
-    probe = lfpykit_models.PointSourcePotential(
+    # t = 0 sample replaced before decimate (population.PointSourcePotential).
+    probe = PointSourcePotential(
         cell=None, x=PROBE_X, y=PROBE_Y, z=PROBE_Z, sigma=SIGMA,
     )
     pop_label = f'MSO_{side}'
@@ -243,10 +314,10 @@ def main():
         mso_idx_hi=mso_idx_hi,
         y=pop_label,
         cellParams={
-            'morphology': HOC_FILE, 'passive': False, 'v_init': V_INIT,
+            'morphology': HOC_BY_SIDE[side], 'passive': False, 'v_init': V_INIT,
             'dt': DT, 'tstart': 0., 'tstop': TSTOP, 'nsegs_method': None,
         },
-        rand_rot_axis=['z'],
+        rand_rot_axis=[],
         simulationParams={'rec_imem': True},
         populationParams={
             'number':   args.n_cells,
@@ -265,7 +336,7 @@ def main():
         X=X_pops,
         networkSim=networkSim,
         k_yXL=k_yxl_local,
-        synParams={'section': 'allsec', 'syntype': 'Exp2Syn'},
+        synParams={'section': SYN_SECTIONS, 'syntype': 'Exp2Syn'},
         synDelayLoc=syn_delay_loc,
         synDelayScale=syn_delay_scale,
         J_yX=j_yx_local,
@@ -274,23 +345,22 @@ def main():
 
     pop.run()
     COMM.Barrier()
+    pop.collect_spikes(output_dir, args.n_cells)    # every rank
+
+    # Resting DC of each cell (axon loop) removed before anything is summed.
+    n_rest = int(round(SETTLE_MS / DT))
+    for i in pop.RANK_CELLINDICES:
+        rec = pop.output[i]['PointSourcePotential']
+        pop.output[i]['PointSourcePotential'] = remove_resting(
+            rec, n_rest, blank=False).astype(rec.dtype)
 
     # Grab single-cell outputs before collect_data() clears pop.output
-    
-    # Never sample more cells than exist on this MPI rank
-    n_available = len(pop.RANK_CELLINDICES)
-    n_grab = min(args.n_single, n_available)
-    
-    # Select cells randomly instead of taking the first contiguous block
-    cell_indices = random.sample(list(pop.RANK_CELLINDICES), n_grab)
-
-    single_contribs = np.stack(
-        [pop.output[i]['PointSourcePotential'] * 1e3 for i in cell_indices],
-        axis=0,
-    )   # (n_grab, n_ch, n_t)  µV
-    soma_pos = np.array([[pop.pop_soma_pos[i]['x'],
-                          pop.pop_soma_pos[i]['y'],
-                          pop.pop_soma_pos[i]['z']] for i in cell_indices])
+    # Single-cell panels: the same cells whatever the rank count (rank 0 only).
+    sample = pop.single_cell_sample(args.n_single, 'PointSourcePotential')
+    cell_indices, single_contribs, soma_pos = [], None, None
+    if sample is not None and sample[0]:
+        cell_indices, single_contribs, soma_pos = sample
+        single_contribs = single_contribs * 1e3     # (n, n_ch, n_t) uV
 
     pop.collect_data()
     COMM.Barrier()

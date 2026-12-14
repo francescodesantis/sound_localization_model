@@ -5,7 +5,7 @@ Same AVCNPopulation and figures as main_reconstruct_avcn.py; SBC specifics:
   morphology    SBC_S113.hoc (NeuroMorpho, Atoh7+)
   channels      cnmodel XM13_nacncoop Type II-I (less KLT and Na)
   convergence   3 ANF endbulbs per cell (NEST ANFs2SBCs), large, axosomatic
-                (85% soma, 15% proximal dendrite)
+                (all on the soma, P.SBC_ENDBULB_WEIGHTS)
   geometry      rostral spherical-cell area, ELLIPSE_RADIUS_Y = 875 µm
 
   mpiexec -n 4 python LFP_reconstruction/main_reconstruct_sbc.py --pic-file RESULTS/<f>.pic \
@@ -16,14 +16,13 @@ Outputs: RESULTS/lfp_tmp/output_sbc_<stem>_<stimulus>_<side>/ (LFP and figures).
 
 import os
 import sys
-import random
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
-import lfpykit.models as lfpykit_models
 import hybridLFPy
 
+from recon_core.physics.population import PointSourcePotential
 from recon_core.config import params as P
 from recon_core.utils import paths
 from LFP_reconstruction import figures
@@ -41,6 +40,10 @@ from LFP_reconstruction.main_reconstruct_avcn import (    # noqa: E402
 )
 
 V_INIT = P.SBC_V_INIT
+# blank_onset_ms (figure only): as for the GBC (main_reconstruct_avcn). The
+# t = 0 transient it was added for is now removed by the LFP probe
+# (population.PointSourcePotential), so it is redundant for that and only hides
+# the first 0.2 ms of post-init relaxation; value unchanged.
 FIGURE_STYLE = figures.FigureStyle(name='AVCN (SBC)', file_prefix='sbc',
                                    trace_gain=60.0, blank_onset_ms=0.2)
 
@@ -110,7 +113,8 @@ def main():
         GIDs={X: [meta[X]['first_gid'], meta[X]['n_neurons']] for X in X_pops},
         X=X_pops,
     )
-    probe = lfpykit_models.PointSourcePotential(
+    # t = 0 sample replaced before decimate (population.PointSourcePotential).
+    probe = PointSourcePotential(
         cell=None, x=PROBE_X, y=PROBE_Y, z=PROBE_Z, sigma=SIGMA,
     )
     pop_label = f'SBC_{side}'
@@ -157,14 +161,12 @@ def main():
     pop.run()
     COMM.Barrier()
 
-    n_grab = min(args.n_single, len(pop.RANK_CELLINDICES))
-    cell_indices = random.sample(list(pop.RANK_CELLINDICES), n_grab) if n_grab else []
-    single_contribs = (np.stack([pop.output[i]['PointSourcePotential'] * 1e3
-                                 for i in cell_indices], axis=0)
-                       if cell_indices else None)
-    soma_pos = (np.array([[pop.pop_soma_pos[i]['x'], pop.pop_soma_pos[i]['y'],
-                           pop.pop_soma_pos[i]['z']] for i in cell_indices])
-                if cell_indices else None)
+    # Single-cell panels: the same cells whatever the rank count (rank 0 only).
+    sample = pop.single_cell_sample(args.n_single, 'PointSourcePotential')
+    cell_indices, single_contribs, soma_pos = [], None, None
+    if sample is not None and sample[0]:
+        cell_indices, single_contribs, soma_pos = sample
+        single_contribs = single_contribs * 1e3     # (n, n_ch, n_t) uV
 
     pop.collect_data()
     COMM.Barrier()

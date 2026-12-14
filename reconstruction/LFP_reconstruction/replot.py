@@ -28,7 +28,7 @@ from recon_core.config import params as P
 from LFP_reconstruction import figures
 
 # Directory prefix to (figure style, probe half-span). Longest prefix wins, so
-# 'output_mntb_calyx_' is matched before 'output_mntb_'.
+# 'output_mntb_' is matched before 'output_'.
 NUCLEI = {
     'output_avcn_': (figures.FigureStyle('AVCN (GBC)', 'avcn', trace_gain=60.0,
                                          blank_onset_ms=0.2),
@@ -40,8 +40,6 @@ NUCLEI = {
                                         trace_gain=0.100,
                                         probe_axis=P.LSO_PROBE_AXIS),
                     P.LSO_PROBE_HALF_SPAN),
-    'output_mntb_calyx_': (figures.FigureStyle('CALYX', 'calyx'),
-                           P.MNTB_PROBE_HALF_SPAN),
     'output_mntb_': (figures.FigureStyle('MNTB', 'mntb'), P.MNTB_PROBE_HALF_SPAN),
     'output_': (figures.FigureStyle('MSO', 'mso'), P.MSO_PROBE_HALF_SPAN),
 }

@@ -24,8 +24,6 @@ import os
 import subprocess
 import sys
 
-os.environ['RECON_SYN_WEIGHTS'] = 'scaled'   # before any recon_core import
-
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from recon_core.utils import paths
@@ -45,8 +43,11 @@ def upstream_labels(nucleus, side):
     contra = {'L': 'R', 'R': 'L'}
     if nucleus == 'MNTB':
         return [f'GBC_{contra[side]}']
-    if nucleus in ('MSO', 'LSO'):
-        return ['SBC_L', 'SBC_R', 'MNTBC_L', 'MNTBC_R']
+    if nucleus == 'MSO':           # the MNTB train is its MSO-terminal one
+        return ['SBC2MSOc_L', 'SBC2MSOc_R', 'SBC2MSOi_L', 'SBC2MSOi_R',
+                'MNTBC2MSO_L', 'MNTBC2MSO_R']
+    if nucleus == 'LSO':
+        return ['SBC2LSO_L', 'SBC2LSO_R', 'MNTBC2LSO_L', 'MNTBC2LSO_R']
     return []                      # GBC and SBC read ANF, which the chain does
                                    # not produce
 
@@ -177,14 +178,14 @@ def _label_side(label):
     return label.rsplit('_', 1)[-1]
 
 
-def _emit_label_for(nucleus, side):
-    """The GDF label a nucleus/side job emits, per runner.NUCLEI -- or None
+def _emit_labels_for(nucleus, side):
+    """The GDF labels a nucleus/side job emits, per runner.NUCLEI -- empty
     for a nucleus that does not emit (terminal, or not yet registered)."""
     from NEURON_chain import runner
     spec = runner.NUCLEI.get(nucleus)
     if not spec or not spec.get('emits'):
-        return None
-    return spec['emit_label'].format(side=side)
+        return []
+    return [l.format(side=side) for l in spec['emit_labels']]
 
 
 def check_upstream(nucleus, side, stem, cond_val, dipoles_dir, force,
@@ -227,14 +228,11 @@ def check_upstream(nucleus, side, stem, cond_val, dipoles_dir, force,
 
 def record_emitted(nucleus, side, stem, cond_val, dipoles_dir):
     """After a job that emits spikes, record the fingerprint of its own output."""
-    label = _emit_label_for(nucleus, side)
-    if label is None:
-        return
     spikes_dir = spike_io.chain_spikes_dir(stem, cond_val, side)
-    fingerprint = upstream_fingerprint(spikes_dir, label)
-    if fingerprint is None:
-        return
-    _store_fingerprint(dipoles_dir, label, fingerprint)
+    for label in _emit_labels_for(nucleus, side):
+        fingerprint = upstream_fingerprint(spikes_dir, label)
+        if fingerprint is not None:
+            _store_fingerprint(dipoles_dir, label, fingerprint)
 
 
 # ---------------------------------------------------------------------------

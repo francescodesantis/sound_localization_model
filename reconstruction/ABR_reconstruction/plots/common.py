@@ -31,9 +31,13 @@ GENERATOR_COLOUR = {
     'AVCN:GBCsoma':     '#5b9bd5',
     'AVCN:GBCaxon':     '#0d3c61',
     'MNTB:principal':   '#2a9d8f',
-    'MNTB:calyx':       '#76c7bd',
+    'MNTB:LNTB':        '#76c7bd',   # light trapezoid-body shade (PSTH only)
     'MSO:postsynaptic': '#c1121f',
+    'MSO:axon':         '#6a040f',
     'LSO:synaptic':     '#e09f3e',
+    'LSO:axon':         '#9c6114',
+    'LSO:axon:uncrossed': '#b87a1c',
+    'LSO:axon:crossed':   '#f0c274',
 }
 
 
