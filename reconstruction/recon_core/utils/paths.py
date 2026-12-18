@@ -59,7 +59,7 @@ def output_dir_for(kind, stem, cond_label, side, prefix=None, suffix=''):
     """Result directory for one run.
 
     kind       : 'lfp' or 'abr', selects RESULTS/{lfp_tmp,abr_tmp}
-    prefix     : nucleus tag ('lso', 'avcn', 'mntb_calyx'); None for the MSO
+    prefix     : nucleus tag ('lso', 'avcn', 'mntb_principal'); None for the MSO
     cond_label : stimulus label ('angle0', 'itd500us', 'ild-10dB')
     suffix     : run tags ('_left_ear', ...)
     """

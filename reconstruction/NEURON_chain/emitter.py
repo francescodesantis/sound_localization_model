@@ -1,13 +1,19 @@
-"""Spike recording for chained populations.
+"""Spike recording for the populations.
 
-A NetCon on one segment per cell records threshold crossings; after the
-population run every cell's times are gathered on rank 0 and written as GDF.
+One segment per cell is watched for threshold crossings; after the population
+run every cell's times are gathered on rank 0 and written as GDF.
 
 Record sites:
-  GBC   the distal-most node (heminode): the axonal crossing is inside the
-        spike time, and the calyx is driven from the same point.
+  GBC   the calyx neck's end: the axonal crossing and the
+        invasion of the terminal are inside the spike time.
   SBC   soma (its axon is truncated).
-  MNTB  soma (its axon is a stub).
+  MNTB  the two axon terminals (MSO, LSO), interpolated crossings; one train
+        per target, MNTBC2MSO_{side} and MNTBC2LSO_{side}.
+  MSO, LSO  the lemniscal axon's trunk_node[0] (AxonSpikeRecorderMixin), in
+        every pipeline; the times drive the axon template, not a network.
+The chained GBC / SBC use a NetCon (the crossing step's end time); the MNTB,
+MSO and LSO record V and interpolate the crossing, the axon template's own
+definition.
 
 On the baked extended morphologies sections are named `sections[N]`, so
 `cell.get_idx('<name>')` finds nothing; the compartment-class map is used.
@@ -16,15 +22,20 @@ On the baked extended morphologies sections are named `sections[N]`, so
 import numpy as np
 from neuron import h
 
+from recon_core.config import params as _P
 from recon_core.utils.mpi_utils import COMM, RANK
 from NEURON_chain import spike_io
 
 
+# ---------------------------------------------------------------------------
+# Recording site and NetCon
+# ---------------------------------------------------------------------------
 def record_segment_index(cell, classes, select='distal'):
     """Index of the segment whose membrane potential is watched for spikes.
 
     classes : tuple of compartment-class names, e.g. ('node',) or ('soma',)
-    select  : 'distal' -> farthest from the soma along the axon (the heminode)
+    select  : 'distal' -> farthest from the soma within `classes` (GBC: the
+                         calyx neck's end)
               'soma'   -> the soma's own mid segment
     """
     import gbc_biophysics as gb
@@ -92,10 +103,18 @@ def _section_and_x(cell, seg_idx):
 
 
 def recorded_times(rec):
-    """Spike times from a recorder, ascending, as a float array."""
-    return np.sort(np.asarray(list(rec.vec), dtype=float))
+    """Spike times from a recorder, ascending, as a float array, t >= 0 only.
+
+    A NetCon.record vector is NOT reset by frecord_init, so a threshold crossing
+    during a pre-settle before t = 0 (population.presettle) would be kept at a
+    negative time; such entries are not spikes of the simulated window."""
+    t = np.asarray(list(rec.vec), dtype=float)
+    return np.sort(t[t >= 0.0])
 
 
+# ---------------------------------------------------------------------------
+# Population mixins
+# ---------------------------------------------------------------------------
 class SpikeRecorderMixin:
     """Records each cell's spikes during cellsim and publishes them as GDF.
 
@@ -127,15 +146,18 @@ class SpikeRecorderMixin:
         """Store this cell's spikes. Called by the forked cellsim after simulate."""
         if not hasattr(self, '_chain_spikes'):
             self._chain_spikes = {}
-        self._chain_spikes[cellindex] = recorded_times(self._chain_recorder)
+        self._chain_spikes[cellindex] = self._spike_times()
         self._chain_recorder = None
 
-    def emit_spikes(self, spikes_dir, n_total):
-        """Gather every rank's spikes on rank 0 and write one GDF.
+    def _spike_times(self):
+        """This cell's spike times (ms, ascending, t >= 0) from its recorder."""
+        return recorded_times(self._chain_recorder)
 
-        Returns the metadata dict on rank 0 and None elsewhere -- deliberately
-        mirroring reduce_sum's contract, so a caller that forgets the RANK guard
-        fails on None rather than deadlocking on a later collective.
+    def gather_spikes(self, n_total):
+        """Every rank's spikes on rank 0, as a list over cell index 0..n_total-1.
+
+        A collective: call it on every rank. Returns None elsewhere, as
+        emit_spikes. Raises unless exactly n_total cells were simulated.
         """
         local = getattr(self, '_chain_spikes', {})
         gathered = COMM.gather(local, root=0)
@@ -152,8 +174,75 @@ class SpikeRecorderMixin:
                 'partial-N run must not emit spikes: the missing cells would be '
                 'written as silent, and downstream that is indistinguishable '
                 'from genuine silence. Re-run at full N.')
+        return [merged[i] for i in range(n_total)]
 
-        by_cell = [merged[i] for i in range(n_total)]
-        meta = spike_io.write_gdf(spikes_dir, self.EMIT_LABEL, by_cell,
+    def emit_all(self, spikes_dir, n_total, labels):
+        """Write this population's trains; {label: metadata} on rank 0, None
+        elsewhere. A collective. One label here (one record site); a population
+        with several sites overrides it (ChainMNTBPopulation)."""
+        if len(labels) != 1:
+            raise ValueError(f'{labels}: one record site, one label')
+        self.EMIT_LABEL = labels[0]
+        meta = self.emit_spikes(spikes_dir, n_total)
+        return None if meta is None else {labels[0]: meta}
+
+    def emit_spikes(self, spikes_dir, n_total):
+        """Gather every rank's spikes on rank 0 and write one GDF.
+
+        Returns the metadata dict on rank 0 and None elsewhere -- deliberately
+        mirroring reduce_sum's contract, so a caller that forgets the RANK guard
+        fails on None rather than deadlocking on a later collective.
+        """
+        by_cell = self.gather_spikes(n_total)
+        if by_cell is None:
+            return None
+        return spike_io.write_gdf(spikes_dir, self.EMIT_LABEL, by_cell,
                                   n_total, self.SPIKE_THRESHOLD_MV)
-        return meta
+
+
+class AxonSpikeRecorderMixin(SpikeRecorderMixin):
+    """MSO / LSO: spike times as the lemniscal-axon template defines them.
+
+    V at axon_template.SPIKE_NODE (trunk_node[0], x = 0.5), the segment the
+    template is registered at; upward crossings of NODE_SPIKE_THRESHOLD_MV,
+    linearly interpolated between samples (axon_template.crossings), so the
+    sub-sample time is kept. Not the 'distal' node: in a cut cell that is the
+    sealed trunk_node[CUT_TRUNK_NODE], which fires early. Not a NetCon: at a
+    fixed step it reports the end of the crossing step, up to one DT late.
+    The GDF label is the population label y ('MSO_L', 'LSO_R').
+    """
+
+    SPIKE_THRESHOLD_MV = _P.NODE_SPIKE_THRESHOLD_MV
+    #: Unused: the site is axon_template.SPIKE_NODE, not a compartment class.
+    RECORD_CLASSES = RECORD_SELECT = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.EMIT_LABEL = self.y
+
+    def _chain_prepare(self, cell):
+        from recon_core.physics.axon_template import spike_segment_index
+        idx = spike_segment_index(cell)
+        sec, seg_x = _section_and_x(cell, idx)
+        self._chain_recorder = (h.Vector().record(sec(seg_x)._ref_v),
+                                h.Vector().record(h._ref_t))
+        return idx
+
+    def collect_spikes(self, output_dir, n_cells):
+        """Every cell's spikes, as a list over cell index, on rank 0 (None
+        elsewhere). A collective: call it on every rank.
+
+        At full N (n_cells == N_POST_TOTAL) they are also written as
+        <output_dir>/spikes-<y>-0.gdf. A partial-N run writes no GDF: a sample
+        of n_cells would read as the whole nucleus, the rest silent
+        (emit_spikes' rule)."""
+        by_cell = self.gather_spikes(n_cells)
+        if by_cell is not None and n_cells == self.N_POST_TOTAL:
+            spike_io.write_gdf(output_dir, self.EMIT_LABEL, by_cell, n_cells,
+                               self.SPIKE_THRESHOLD_MV)
+        return by_cell
+
+    def _spike_times(self):
+        from recon_core.physics.axon_template import crossings
+        v, t = (np.asarray(x) for x in self._chain_recorder)
+        return np.asarray(crossings(t, v, self.SPIKE_THRESHOLD_MV, 0.0))

@@ -7,12 +7,21 @@ ranks then simulate their share of the population. That handshake and the
 repeated-mechanism-load handling live here instead of in every entry point.
 """
 
+import contextlib
+import os
+import sys
+import traceback
+
 import neuron
 from mpi4py import MPI
 
 COMM = MPI.COMM_WORLD
 RANK = COMM.Get_rank()
 SIZE = COMM.Get_size()
+
+
+#: Directories load_mechanisms has loaded in this process.
+_LOADED_MECHANISM_DIRS = set()
 
 
 def is_root():
@@ -22,16 +31,22 @@ def is_root():
 def load_mechanisms(*directories):
     """Load compiled NEURON mechanisms, tolerating repeated loads.
 
-    Importing two model packages that share a mechanism (MNTB reuses the MSO
-    klt/kht/ih) makes NEURON raise on the second load. That specific error is
-    benign and is the only one swallowed here.
+    A directory already loaded by this process is skipped (NEURON would print
+    "Mechanisms already loaded ... Aborting." again). Importing two model
+    packages that share a mechanism (MNTB reuses the MSO klt/kht/ih) makes
+    NEURON raise on the second load. That specific error is benign and is the
+    only one swallowed here.
     """
     for directory in directories:
+        key = os.path.realpath(directory)
+        if key in _LOADED_MECHANISM_DIRS:
+            continue
         try:
             neuron.load_mechanisms(directory)
         except RuntimeError as exc:
             if 'already exists' not in str(exc):
                 raise
+        _LOADED_MECHANISM_DIRS.add(key)
 
 
 def set_temperature(celsius):
@@ -46,13 +61,35 @@ def set_temperature(celsius):
     return neuron.h.celsius
 
 
+@contextlib.contextmanager
+def abort_on_error():
+    """Wrap rank-0-only work that sits between collectives.
+
+    An exception raised on rank 0 alone would leave every other rank waiting
+    at the next collective forever (the axon-template build raises by design).
+    Under more than one rank it is printed and the job aborted (COMM.Abort);
+    serially it propagates as usual.
+    """
+    try:
+        yield
+    except BaseException:
+        if SIZE > 1:
+            traceback.print_exc()
+            sys.stderr.flush()
+            COMM.Abort(1)
+        raise
+
+
 def broadcast_from_root(compute):
     """Run compute() on rank 0 only, broadcast its result, then barrier.
 
     Used for spike extraction: the .pic is hundreds of MB and the GDF files are
     a shared cache, so exactly one rank may produce them.
     """
-    payload = compute() if is_root() else None
+    payload = None
+    if is_root():
+        with abort_on_error():
+            payload = compute()
     payload = COMM.bcast(payload, root=0)
     COMM.Barrier()
     return payload

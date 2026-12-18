@@ -43,6 +43,9 @@ CLASS_TO_SECTIONLIST = {
 }
 
 
+# ---------------------------------------------------------------------------
+# SectionList helpers
+# ---------------------------------------------------------------------------
 def _ensure_sectionlists():
     for nm in (SL_PERIPH, SL_SOMA, SL_NODE, SL_INTER):
         if getattr(h, nm, None) is None:
@@ -63,6 +66,9 @@ def _add(sec, x0, length, diam, sl):
     return x0 + length
 
 
+# ---------------------------------------------------------------------------
+# Fibre construction
+# ---------------------------------------------------------------------------
 def build_anf(n_points=241, fiber_diam=None):
     """Build one straight ANF along +x. Returns the sections grouped by class.
 

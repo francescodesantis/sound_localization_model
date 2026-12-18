@@ -16,13 +16,21 @@ import numpy as np
 from neuron import h
 
 # --- calibre of the crossing GBC axon ----------------------------------------
-# Outer (axon + myelin) diameter 8 µm, within the 6-10 µm quoted for the
-# largest mammalian GBC fibres (cat midline: 2.1-2.2 µm, Beckius et al. 1999).
+# Fibre (axon + myelin) 9.5 µm: the mode of the cat GBC fibres in the trapezoid
+# body -- Spangler, Warr & Henkel 1985, "The projections of principal cells of
+# the medial nucleus of the trapezoid body in the cat", J Comp Neurol, Fig. 11
+# (light microscopy, fixed tissue, myelin included; MNTB fibres 5.5 µm in the
+# same cats). Within the cat GBC range 8-15 µm (Brownell 1975; Spangler 1985)
+# and 8-12 µm (van Noort 1969), as quoted by Joris & Yin 1998. Core = G_RATIO x
+# 9.5 = 6.175 µm; measured CV ~29 m/s. The tract internode (250 µm) gives
+# L/d = 40 on this core (gerbil GBC ~60-73, Ford 2015 / Nabel 2024; no cat
+# internode data found).
 # NEURON `diam` is the conducting core, G_RATIO x outer; myelin enters through
 # the internode capacitance (gbc_biophysics.CM_MYELIN).
+SPANGLER_1985_GBC_FIBRE_UM = 9.5
 G_RATIO           = 0.65     #     inner/outer, within the 0.60-0.76 measured
                              #     for large auditory-brainstem CNS fibre
-FIBER_OUTER_DIAM  = 8.0      # µm  axon + myelin, the quoted fibre diameter
+FIBER_OUTER_DIAM  = SPANGLER_1985_GBC_FIBRE_UM          # µm  axon + myelin
 FIBER_DIAM    = G_RATIO * FIBER_OUTER_DIAM        # µm  conducting core (NEURON diam)
 NODE_LEN      = 1.0                               # µm
 
@@ -34,7 +42,8 @@ INTERNODE_LEN_TERMINAL = 100.0   # µm  final internodes before the heminode
 
 # --- nodes ---------------------------------------------------------------------
 # ~1.9 µm in the tract, widening toward the terminal; the larger nodal area
-# keeps the safety factor against the calyx's capacitive load.
+# keeps the safety factor against the calyx's capacitive load (the terminal
+# itself is not modelled).
 NODE_DIAM_TRACT    = 1.9     # µm
 NODE_DIAM_TERMINAL = 3.0     # µm  at the heminode
 
@@ -43,8 +52,7 @@ NODE_DIAM_TERMINAL = 3.0     # µm  at the heminode
 TAPER_LEN = 1200.0   # µm  graded, not stepped
 
 # --- length --------------------------------------------------------------------
-# head_geometry.GBC_AXON_LENGTH_UM: atlas chord to the contralateral MNTB x
-# tortuosity.
+# head_geometry.GBC_AXON_LENGTH_UM: atlas chord to the contralateral MNTB.
 def _default_axon_length():
     import os as _os, sys as _sys
     _root = _os.path.dirname(_os.path.dirname(_os.path.dirname(
@@ -57,8 +65,8 @@ def _default_axon_length():
 
 AXON_LENGTH = _default_axon_length()   # µm  toward the contralateral MNTB
 
-# The trunk ends at the heminode. The post-heminode neck and the calyx arbor
-# belong to the MNTB calyx generator (models/mntb/calyx_model.hoc).
+# The trunk ends at the heminode. The post-heminode neck and the calyx
+# terminal are not modelled (no axon terminal is).
 
 
 def internode_len_at(dist_from_start, total_length, taper_len=TAPER_LEN):
@@ -77,10 +85,29 @@ def node_diam_at(dist_from_start, total_length, taper_len=TAPER_LEN):
 
 SL_NODE  = 'Node_of_Ranvier'
 SL_INTER = 'Internode'
+SL_CALYX_NECK = 'Calyx_Neck'
+SL_CALYX = 'Calyx'
+
+# --- calyx-equivalent terminal on the heminode ----------------------------------
+# The geometry of the former MNTB calyx cell, attached to the
+# GBC's own heminode: an unmyelinated neck, then 6 digits around the
+# postsynaptic soma position. UNSOURCED: the total area (~1400 um2, chosen in
+# the old model from an unsourced "human 1000-1800 um2"), the neck size and the
+# digit layout. Supporting, not sizing: Beckius et al. 1999 (cat calyceal field
+# 30-40 um across, many bouton-like swellings); Kulesza 2014 (human finger-like
+# endings and large boutons around MNTB somata). Channels: the GBC node set
+# (gbc_biophysics SCALE 'calyxneck' / 'calyx').
+CALYX_NECK_LEN = 15.0       # um
+CALYX_NECK_DIAM = 4.0       # um
+CALYX_DIGIT_LEN = 20.0      # um, each digit, along the cup's transverse axis
+CALYX_DIGIT_DIAM = 3.71     # um
+CALYX_RADIUS = 11.0         # um, digits around the neck end (the soma centre)
+#: digit angles (deg) from the incoming-axon side, 240 deg of the perimeter
+CALYX_DIGIT_ANGLES_DEG = (240.0, 288.0, 336.0, 24.0, 72.0, 120.0)
 
 
 def _ensure_sectionlists():
-    for nm in (SL_NODE, SL_INTER):
+    for nm in (SL_NODE, SL_INTER, SL_CALYX_NECK, SL_CALYX):
         existing = getattr(h, nm, None)
         if existing is None:
             h('objref %s' % nm)
@@ -146,8 +173,7 @@ def build_extended_axon(length=AXON_LENGTH, node_len=NODE_LEN,
     length - taper_len, then graded to the terminal values across the taper
     (see internode_len_at / node_diam_at). The last section created is a node:
     the HEMINODE, where saltatory conduction ends. Nothing distal to it is built
-    here -- the post-heminode neck and the calyx arbor belong to the MNTB calyx
-    generator.
+    here: the calyx-equivalent terminal is appended by append_calyx.
 
     Geometry only; call gbc_biophysics.decorate_gbc afterwards to make the nodes
     active.
@@ -210,6 +236,40 @@ def build_extended_axon(length=AXON_LENGTH, node_len=NODE_LEN,
     return nodes, internodes
 
 
+def append_calyx(heminode):
+    """Append the calyx-equivalent terminal to `heminode`: a neck continuing
+    the axon direction d, ending at the postsynaptic soma centre C, and
+    CALYX_DIGIT_ANGLES_DEG digits on a CALYX_RADIUS circle around C in the
+    plane (-d, e1), each CALYX_DIGIT_LEN long along e2 (as the removed calyx
+    model, whose neck arrived along -x and whose digits ran along z).
+    Returns [neck, digit_0, ...]."""
+    _ensure_sectionlists()
+    n = int(h.n3d(sec=heminode))
+    p0 = np.array([h.x3d(0, sec=heminode), h.y3d(0, sec=heminode), h.z3d(0, sec=heminode)])
+    p1 = np.array([h.x3d(n - 1, sec=heminode), h.y3d(n - 1, sec=heminode), h.z3d(n - 1, sec=heminode)])
+    d = (p1 - p0) / np.linalg.norm(p1 - p0)
+    ref = np.array([0., 0., 1.]) if abs(d[2]) < 0.9 else np.array([1., 0., 0.])
+    e1 = np.cross(d, ref); e1 /= np.linalg.norm(e1)
+    e2 = np.cross(d, e1)
+    neck = h.Section(name='calyx_neck')
+    c = p1 + d * CALYX_NECK_LEN
+    h.pt3dadd(*p1, CALYX_NECK_DIAM, sec=neck)
+    h.pt3dadd(*c, CALYX_NECK_DIAM, sec=neck)
+    neck.connect(heminode(1.0), 0)
+    _append(SL_CALYX_NECK, neck)
+    out = [neck]
+    for k, ang in enumerate(CALYX_DIGIT_ANGLES_DEG):
+        th = np.radians(ang)
+        m = c + CALYX_RADIUS * (np.cos(th) * (-d) + np.sin(th) * e1)
+        dg = h.Section(name=f'calyx_digit_{k}')
+        h.pt3dadd(*(m - 0.5 * CALYX_DIGIT_LEN * e2), CALYX_DIGIT_DIAM, sec=dg)
+        h.pt3dadd(*(m + 0.5 * CALYX_DIGIT_LEN * e2), CALYX_DIGIT_DIAM, sec=dg)
+        dg.connect(neck(1.0), 0)
+        _append(SL_CALYX, dg)
+        out.append(dg)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Bake the current NEURON cell (original morphology + extended axon) to .hoc
 # ---------------------------------------------------------------------------
@@ -229,6 +289,8 @@ CLASS_TO_SECTIONLIST = {
     'secondarydendrite': 'Distal_Dendrite',
     'node':              SL_NODE,
     'internode':         SL_INTER,
+    'calyxneck':         SL_CALYX_NECK,
+    'calyx':             SL_CALYX,
 }
 
 
@@ -300,14 +362,77 @@ def make_extended_morphology(src_hoc, out_hoc, **kwargs):
     h.load_file('import3d.hoc')
     h.load_file(src_hoc)
     nodes, inters = build_extended_axon(verbose=True, **kwargs)
+    calyx = append_calyx(nodes[-1])
+    area = sum(s(0.5).area() * s.nseg for s in calyx[1:])
+    print(f'[axon_builder] calyx: neck + {len(calyx) - 1} digits, digit area {area:.0f} um2')
     n = write_cell_hoc(out_hoc, source_note=f'source = {os.path.basename(src_hoc)}')
     print(f'Wrote {n} sections ({len(nodes)} nodes + {len(inters)} internodes) '
           f'-> {out_hoc}')
     return n
 
 
+def solve_node_k_leak(hoc, lo=1e-5, hi=0.05):
+    """gbc_biophysics.NODE_K_LEAK_S_CM2 (S/cm2) giving the median node rest
+    gbc_biophysics.KANDA_NODE_REST_MV after a NODE_LEAK_SETTLE_MS no-input settle
+    of the decorated GBC (LFPy, lambda_f 100, params.DT, 37 degC, GBC_V_INIT):
+    bisection in log g, rounded to 1e-6. A settle with any node crossing -10 mV
+    counts as too depolarised."""
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.dirname(HERE_)))
+    os.environ.setdefault('RECON_SBC_AXON_BUILDING', '1')
+    import neuron
+    try:
+        neuron.load_mechanisms(HERE_)
+    except RuntimeError as exc:
+        if 'already' not in str(exc):
+            raise
+    import LFPy
+    import gbc_biophysics as gb
+    from recon_core.config import params as P
+
+    def rest(g):
+        gb.NODE_K_LEAK_S_CM2 = g
+        cell = LFPy.Cell(morphology=hoc, passive=False, v_init=P.GBC_V_INIT, dt=P.DT,
+                         tstart=0., tstop=gb.NODE_LEAK_SETTLE_MS, nsegs_method='lambda_f',
+                         lambda_f=100, delete_sections=True,
+                         custom_fun=[lambda c: gb.decorate_gbc(c, set_nseg=False)],
+                         custom_fun_args=[{}])
+        h.celsius = P.BODY_TEMPERATURE_C
+        cls = gb._classify_sections()
+        nodes = [s for s in h.allsec() if cls.get(s.name(), 'soma') == 'node']
+        vs = [h.Vector().record(s(0.5)._ref_v) for s in nodes]
+        cell.simulate()
+        V = np.array([np.array(v) for v in vs])
+        spont = int(sum(np.any((x[:-1] < -10) & (x[1:] >= -10)) for x in V))
+        med = float(np.median(V[:, -1]))
+        del cell
+        return (None if spont else med - gb.KANDA_NODE_REST_MV), med, spont
+
+    a, b = np.log(lo), np.log(hi)
+    for _ in range(40):
+        m = 0.5 * (a + b)
+        e, med, spont = rest(np.exp(m))
+        print(f'  node K leak {np.exp(m):.6g} S/cm2 -> median node rest {med:.3f} mV, '
+              f'spontaneous nodes {spont}')
+        if e is None or e > 0:
+            a = m
+        else:
+            b = m
+        if np.exp(b) - np.exp(a) < 1e-7:
+            break
+    return round(float(np.exp(0.5 * (a + b))), 6)
+
+
+HERE_ = os.path.dirname(os.path.abspath(__file__))
+
 if __name__ == '__main__':
     import argparse
+    import sys
+    if '--solve-node-leak' in sys.argv:
+        g = solve_node_k_leak(os.path.join(HERE_, 'morphology', 'extended',
+                                           'VCN_c09_extended_axon.hoc'))
+        print(f'solved gbc_biophysics.NODE_K_LEAK_S_CM2 = {g}')
+        sys.exit(0)
     ap = argparse.ArgumentParser(description='Bake an extended active axon into a hoc')
     HERE = os.path.dirname(os.path.abspath(__file__))
     ap.add_argument('--src', default=os.path.join(
@@ -316,7 +441,7 @@ if __name__ == '__main__':
         HERE, 'morphology', 'extended', 'VCN_c09_extended_axon.hoc'))
     ap.add_argument('--length', type=float, default=AXON_LENGTH,
                     help='total axon length in um (default: the atlas chord to '
-                         'the contralateral MNTB x GBC_MNTB_TORTUOSITY)')
+                         'the contralateral MNTB)')
     ap.add_argument('--outer-diam', type=float, default=FIBER_OUTER_DIAM,
                     dest='outer_diam',
                     help='quoted fibre diameter (axon + myelin) in um; the '

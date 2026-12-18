@@ -69,8 +69,7 @@ Examples:
 Same options and outputs. The ANF input comes from the .pic; GBC and SBC are
 simulated first, the MNTB is driven by the NEURON GBC spikes, and MSO/LSO by
 the NEURON SBC and MNTB spikes. Synaptic conductances are the NEST weights
-times the per-pathway SYN_SCALE (recon_core/config/params.py); the NEST-driven
-pipeline uses the NEST weights unscaled.
+unscaled, as in the NEST-driven pipeline.
 
   python reconstruction/main.py chain --pic-file <PIC> --itd-us 0 \
       --condition right_ear --side both --ranks 8
@@ -97,7 +96,7 @@ pipeline uses the NEST weights unscaled.
   python reconstruction/main.py lfp gbc  --pic-file <PIC> --angle 0 --side L --n-cells 3600
   python reconstruction/main.py lfp sbc  --pic-file <PIC> --angle 0 --side L --n-cells 3600
   python reconstruction/main.py lfp lso  --pic-file <PIC> --angle 0 --side L --n-cells 5600
-  python reconstruction/main.py lfp mntb --pic-file <PIC> --angle 0 --side L --n-cells 3600 --with-calyx
+  python reconstruction/main.py lfp mntb --pic-file <PIC> --angle 0 --side L --n-cells 3600
 
   # MPI
   mpiexec -n 4 python reconstruction/main.py lfp mso --pic-file <PIC> --angle 0 --side L --n-cells 15500
@@ -106,3 +105,33 @@ pipeline uses the NEST weights unscaled.
   python reconstruction/main.py lfp replot --output-dir RESULTS/lfp_tmp/output_<...>
 
 Each writes RESULTS/lfp_tmp/output_*/PointSourcePotential_sum.h5 + figures/.
+
+
+================================================================================
+ 6. GENERATED CELL MODELS (only after editing a builder)
+================================================================================
+The MSO and LSO hocs in reconstruction/models/mso/ are GENERATED; never edit
+them by hand. Regenerate after changing a builder, lemniscal_axon.py or the
+atlas waypoints:
+
+  python reconstruction/models/mso/build_mso_axon.py    # mso_model{,_left}.hoc + mso_axon_full_{right,left}.hoc
+  python reconstruction/models/mso/build_lso_axon.py    # LSO cut + full hocs, both routes and sides
+
+The lemniscal-axon templates are built automatically on first use and cached in
+RESULTS/abr_tmp/axon_template/, keyed by a hash of every input (hoc text, .mod
+files, DT, synaptic weights, ...); a changed input builds a new one.
+
+The MNTB hocs in reconstruction/models/mntb/ are GENERATED too, with the
+measured soma -> MSO / LSO terminal transit that sets the MNTB -> MSO / LSO
+delay. Regenerate after editing the builder or any .mod in models/mntb (the
+parameters refuse a stale transit file and name this command):
+
+  python reconstruction/models/mntb/build_mntb_axon.py  # mntb_model_{right,left}.hoc + mntb_axon_transit.json
+
+The GBC extended axon and the SBC axon template cell (chain only) live in
+reconstruction/models/avcn/. The SBC transit file is hash-checked against the
+hocs, the AVCN .mod files and the biophysics Python; regenerate it after
+editing any of them:
+
+  python reconstruction/models/avcn/axon_builder.py     # VCN_c09_extended_axon.hoc (see --help)
+  python reconstruction/models/avcn/build_sbc_axon.py   # SBC_S113_axon_*.hoc + sbc_axon_transit.json

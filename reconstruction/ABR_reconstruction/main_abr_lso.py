@@ -2,15 +2,29 @@
 """LSO ABR: population current dipole through the 4-sphere head model.
 
 Ipsilateral SBC excitation on the dendrites and MNTBC inhibition on the soma of
-the active LSO cell (models/mso/lso_model_active_{right,left}.hoc); the
-whole-cell dipole includes synaptic, spike and return currents. Monaural
-conditions silence the inputs of the silent ear (--condition).
+the active LSO cell, each cell its route's cut cell (main_reconstruct_lso.
+ROUTE_HOC); the per-cell record is the PROXIMAL edge group (soma ... taper end,
+axon_template.ProximalDipoleMoment), which includes synaptic, spike and return
+currents. Monaural conditions silence the inputs of the silent ear (--condition).
 
   mpiexec -n 4 python ABR_reconstruction/main_abr_lso.py --pic-file RESULTS/<f>.pic \
       --angle 0 --side both [--n-cells N] [--condition ...]
 
+Two dipole records per side, written together with one run_id
+(axon_template.write_nucleus_records):
+  LSO:synaptic  the summed PROXIMAL edge groups
+  LSO:axon      the lemniscal axons beyond the taper end, uncrossed K+2 bins
+                then crossed K+2, each bin at its own centroid: each route's
+                template convolved with the spikes of its cells, a bilateral
+                cell's feeding both
 Outputs: RESULTS/abr_tmp/output_lso_<stem>_<stimulus>_<side>_syn[_<condition>]/
-(population dipole, ABR.h5, figures) and the dipole records.
+  ABR.h5      the WHOLE nucleus at the scalp, µV: 'data' = both generators of
+              every side, each bin from its own position (as main_abr_full),
+              plus 'LSO__synaptic' / 'LSO__axon'
+  population_dipole.h5  per side, the proximal moment (3, T) only (one
+              position; the axon bins are in the LSO:axon record)
+  figures, spikes-LSO_<side>-0.gdf (every cell's spikes at trunk_node[0], full
+  N only)
 """
 
 import os
@@ -26,17 +40,20 @@ import matplotlib.pyplot as plt
 import hybridLFPy
 
 from recon_core.physics import head_model
+from recon_core.physics.axon_template import write_nucleus_records
 from recon_core.utils import io_utils, paths
 from recon_core.config import params as P
-from recon_core.utils.io_utils import save_dipole_record
-from recon_core.utils.mpi_utils import COMM, RANK, broadcast_from_root, reduce_sum
+from recon_core.utils.mpi_utils import (COMM, RANK, abort_on_error,
+                                        broadcast_from_root, reduce_sum)
 from recon_core.utils.signal_utils import derive
 
 # LSO populations + model geometry (importing this also loads the mechanisms).
 from LFP_reconstruction.main_reconstruct_lso import (
     LSOPopulation, HOC_STUB, ELLIPSE_RADIUS_X, ELLIPSE_RADIUS_Y, LAYER_BOUNDARIES,
+    SETTLE_MS, LSO_SILENCED,
 )
-from LFP_reconstruction.main_reconstruct import _extract_spikes
+from LFP_reconstruction.main_reconstruct import _extract_spikes, silence_k_yxl
+from ABR_reconstruction.main_abr import write_nucleus_abr
 
 DT, TSTOP, SRATE = P.DT, P.TSTOP, P.SRATE
 V_INIT = P.LSO_V_INIT
@@ -72,18 +89,17 @@ def _side_condition(condition, side):
 
 
 def _run_one_side(side, args, meta, cond_label):
-    from lfpykit import CurrentDipoleMoment
+    """Simulate the LSO population of one side -> (dipole (3, T) nA·µm, output
+    directory, every cell's spike times, every cell's route); the dipole and
+    the spikes on rank 0 only."""
+    from recon_core.physics.axon_template import ProximalDipoleMoment
 
     # Synaptic LSO scalp dipole, the analogue of the MSO ABR: integrate the
     # SBC/MNTBC currents, monaural via ear-specific silencing (single-layer).
     X_pops = [f'SBC_{side}', f'MNTBC_{side}']
-    k_sbc, k_mntbc = P.LSO_CONVERGENCE[0]   # SBC on dendrites, MNTBC on soma
+    # SBC on the dendrites, MNTBC on the soma; the silent ear's input zeroed.
     sc = _side_condition(args.condition, side)
-    if sc == 'ipsilateral':             # ipsi ear: keep SBC, drop MNTBC
-        k_mntbc = 0
-    elif sc == 'contralateral':         # contra ear: drop SBC, keep MNTBC
-        k_sbc = 0
-    k_yxl_local = [[k_sbc, k_mntbc]]
+    k_yxl_local = silence_k_yxl(P.LSO_CONVERGENCE, sc, LSO_SILENCED)
 
     stem       = _pic_stem(paths.resolve_pic(args.pic_file))
     cond, _    = _condition(args)
@@ -105,7 +121,8 @@ def _run_one_side(side, args, meta, cond_label):
         X=X_pops,
     )
 
-    probe     = CurrentDipoleMoment(None)   # cell set by hybridLFPy in cellsim()
+    # Per-cell record: the PROXIMAL edge group (soma ... taper end), as the MSO.
+    probe     = ProximalDipoleMoment(None)  # cell set by hybridLFPy in cellsim()
     pop_label = f'LSO_{side}'
 
     pop = LSOPopulation(
@@ -147,35 +164,27 @@ def _run_one_side(side, args, meta, cond_label):
     # Sum per-cell whole-cell dipole moments (3, T) nA·µm on this rank.
     local = None
     for i in pop.RANK_CELLINDICES:
-        d = pop.output[i]['CurrentDipoleMoment'].astype(np.float64)
+        d = pop.output[i]['ProximalDipoleMoment'].astype(np.float64)
         local = d.copy() if local is None else local + d
     if local is None:
         local = np.zeros((3, int(round(TSTOP / DT)) + 1), dtype=np.float64)
     glob = reduce_sum(local)
     COMM.Barrier()
-    return glob, output_dir
+    spikes = pop.collect_spikes(output_dir, args.n_cells)     # every rank
+    return glob, output_dir, spikes, pop.routes
 
 
-def _project_and_save(side, p_model, output_dir):
-    """Blank the settling transient, rotate into the head frame, store p_head."""
-    p_model = np.asarray(p_model, dtype=float).copy()
-    p_model[:, :int(round(P.SETTLE_MS / DT))] = 0.0
-    p_head = head_model.rotate_to_head(p_model, ROTATION[side])
-    io_utils.write_population_dipole(output_dir, p_head, SRATE)
-    return p_head
-
-
-def _apply_head_model(p_head_by_side, output_dir, electrode_names):
-    """Project each side's LSO dipole from its own position and sum at the scalp."""
-    lo, hi = P.BAND_DEFAULT
-    V_uV, srate = head_model.project_by_side(
-        p_head_by_side, LSO_POS_UM, electrode_names, SRATE, lo=lo, hi=hi)
-    io_utils.write_abr(output_dir, V_uV, electrode_names, srate)
-    return V_uV, srate
+def _to_head(side, p_model):
+    """Blank the settling transient, remove the resting DC of the axon loop
+    (main_reconstruct.remove_resting, as the MSO), rotate into the head frame."""
+    from LFP_reconstruction.main_reconstruct import remove_resting
+    p_model = remove_resting(p_model, int(round(SETTLE_MS / DT)))
+    return head_model.rotate_to_head(p_model, ROTATION[side])
 
 
 def _plot_abr(output_dir, V_uV, electrode_names, srate, cond_label, side, n_cells,
-              derivation='Cz-M1'):
+              derivation='Cz-M1', V_gen=None):
+    """Whole-nucleus ABR; V_gen ({'LSO:<generator>': V_uV}) drawn beneath."""
     n_t  = V_uV.shape[1]
     tvec = np.arange(n_t) / srate * 1e3
     idx  = {e: electrode_names.index(e) for e in electrode_names}
@@ -187,10 +196,15 @@ def _plot_abr(output_dir, V_uV, electrode_names, srate, cond_label, side, n_cell
     ax0.plot(tvec, m1, color='firebrick', lw=0.7, label='M1')
     ax0.axhline(0, color='k', lw=0.4, ls=':')
     ax0.set_ylabel('Potential (µV)')
-    ax0.set_title(f'LSO ABR (synaptic) | {cond_label} | side {side} | N={n_cells}')
+    ax0.set_title(f'LSO ABR, whole nucleus (synaptic + axon) | {cond_label} | '
+                  f'side {side} | N={n_cells}')
     ax0.legend(fontsize=9)
 
     ax1.plot(tvec, diff, color='darkorchid', lw=1.0, label=lbl)
+    for k, (label, V) in enumerate(sorted((V_gen or {}).items())):
+        ax1.plot(tvec, derive(V, electrode_names, derivation)[0],
+                 color=('0.45', '0.7')[k % 2], lw=0.7, ls=('--', ':')[k % 2],
+                 label=label)
     ax1.axhline(0, color='k', lw=0.4, ls=':')
     ax1.set_xlabel('Time (ms)'); ax1.set_ylabel('Amplitude (µV)')
     ax1.set_title(f'{lbl}  (vertex-positive upward)')
@@ -224,19 +238,25 @@ def main():
     cond, cond_label = _condition(args)
     stem = _pic_stem(paths.resolve_pic(args.pic_file))
 
-    p_head_by_side, output_dirs = {}, {}
+    parts, output_dirs = [], {}    # parts: (generator, p_head, r), rank 0 only
     for side in sides:
         meta = broadcast_from_root(
             lambda: _extract_spikes(cond, side, pic_file=args.pic_file))
 
-        p_model, output_dir = _run_one_side(side, args, meta, cond_label)
+        p_model, output_dir, spikes, routes = _run_one_side(side, args, meta,
+                                                            cond_label)
         output_dirs[side] = output_dir
         if RANK == 0:
-            p_head_by_side[side] = _project_and_save(side, p_model, output_dir)
-            save_dipole_record(stem, cond_label, 'LSO', 'synaptic', side,
-                               p_head_by_side[side], LSO_POS_UM[side],
-                               N_LSO_TOTAL, args.n_cells, SRATE,
-                               condition=args.condition)
+            # rank-0 work before the next side's collectives: abort, not hang
+            with abort_on_error():
+                p_head = _to_head(side, p_model)
+                _, _, axon = write_nucleus_records(
+                    stem, cond_label, 'LSO', 'synaptic', side, p_head,
+                    LSO_POS_UM[side], spikes, routes, N_LSO_TOTAL, args.n_cells,
+                    SETTLE_MS, condition=args.condition)
+                io_utils.write_population_dipole(output_dir, p_head, SRATE)
+                parts += [('synaptic', p_head, LSO_POS_UM[side]),
+                          ('axon', axon['p_head'], axon['r_head'])]
 
     if RANK == 0:
         if len(sides) > 1:
@@ -249,9 +269,10 @@ def main():
             final_dir = output_dirs[sides[0]]
 
         electrode_names = list(P.ELECTRODES)
-        V_uV, srate = _apply_head_model(p_head_by_side, final_dir, electrode_names)
+        V_uV, V_gen, srate = write_nucleus_abr(parts, final_dir, electrode_names,
+                                               'LSO')
         _plot_abr(final_dir, V_uV, electrode_names, srate,
-                  cond_label, args.side, args.n_cells)
+                  cond_label, args.side, args.n_cells, V_gen=V_gen)
 
 
 if __name__ == '__main__':

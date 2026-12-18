@@ -1,61 +1,57 @@
-: MNTB copy of models/mso/kht.mod (Kv3.1), unique SUFFIX kht_mntb.
-:
-: Gating rates scale with an effective Q10 = 2.0 from 22 degC (tadj ~ 2.83 at
-: 37 degC); gmax is not scaled. Heterologous voltage-clamp data give 2.8-3.0,
-: but during a free-running AP faster Kv3.1 kinetics shorten the depolarisation
-: that opens it, a feedback a step protocol does not capture. This is the one
-: difference from models/mso/kht.mod.
+: MNTB high-threshold K (Kv3.1), Wang et al. 1998 J Physiol 509:183 (IHT,
+: 20-22 degC; ModelDB 3454 ht.mod): g = gbar*n^3*(1 - gamma + gamma*p).
+: Rates carry Q10 = 2.0 (effective; unsourced, kept from the previous model)
+: from 21 degC; gbar unscaled.
 
 NEURON {
     SUFFIX kht_mntb
     USEION k READ ek WRITE ik
     RANGE gbar
-    GLOBAL q10
+    GLOBAL q10, tref
 }
 
+UNITS { (mV) = (millivolt) (S) = (mho) (mA) = (milliamp) }
+
 PARAMETER {
-    q10 = 2.0
     gbar = 0.015 (S/cm2)
+    gamma = 0.1
+    q10 = 2.0
+    tref = 21 (degC)
+    kan = 0.2719 (/ms)  ean = 0.04 (/mV)
+    kbn = 0.1974 (/ms)  ebn = 0 (/mV)
+    kap = 0.00713 (/ms) eap = -0.1942 (/mV)
+    kbp = 0.0935 (/ms)  ebp = 0.0058 (/mV)
 }
+
+ASSIGNED { v (mV) ek (mV) ik (mA/cm2) celsius (degC) tadj ninf pinf ntau (ms) ptau (ms) }
 
 STATE { n p }
 
-ASSIGNED {
-    celsius (degC)
-    tadj
-    v  (mV)
-    ek (mV)
-    ik (mA/cm2)
-}
-
 BREAKPOINT {
     SOLVE states METHOD cnexp
-    ik = gbar * (0.85*n^2 + 0.15*p) * (v - ek)
+    ik = gbar * n^3 * (1 - gamma + gamma * p) * (v - ek)
 }
 
 INITIAL {
-    tadj = q10^((celsius - 22) / 10)
-    n = ninf(v)
-    p = pinf(v)
+    rates(v)
+    n = ninf
+    p = pinf
 }
 
 DERIVATIVE states {
-    n' = (ninf(v) - n) * tadj / ntau(v)
-    p' = (pinf(v) - p) * tadj / ptau(v)
+    rates(v)
+    n' = (ninf - n) / ntau
+    p' = (pinf - p) / ptau
 }
 
-FUNCTION ninf(v(mV)) {
-    ninf = (1 + exp(-(v + 15) / 5))^(-0.5)
-}
-
-FUNCTION ntau(v(mV)) (ms) {
-    ntau = 100 / (11*exp((v+60)/24) + 21*exp(-(v+60)/23)) + 0.7
-}
-
-FUNCTION pinf(v(mV)) {
-    pinf = 1 / (1 + exp(-(v + 23) / 6))
-}
-
-FUNCTION ptau(v(mV)) (ms) {
-    ptau = 100 / (4*exp((v+60)/32) + 5*exp(-(v+60)/22)) + 5
+PROCEDURE rates(v (mV)) { LOCAL an, bn, ap, bp
+    tadj = q10^((celsius - tref) / 10)
+    an = kan * exp(ean * v)
+    bn = kbn * exp(ebn * v)
+    ap = kap * exp(eap * v)
+    bp = kbp * exp(ebp * v)
+    ninf = an / (an + bn)
+    ntau = 1 / ((an + bn) * tadj)
+    pinf = ap / (ap + bp)
+    ptau = 1 / ((ap + bp) * tadj)
 }

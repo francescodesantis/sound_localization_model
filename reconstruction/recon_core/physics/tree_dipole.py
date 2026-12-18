@@ -26,6 +26,9 @@ import numpy as np
 CHARGE_TOL = 1e-6
 
 
+# ---------------------------------------------------------------------------
+# Tree topology
+# ---------------------------------------------------------------------------
 def segment_parents(cell):
     """LFPy.Cell -> (n_seg,) parent segment index, -1 at the root.
 
@@ -110,6 +113,9 @@ def check_charge(imem, tol=CHARGE_TOL):
     return resid
 
 
+# ---------------------------------------------------------------------------
+# Edge-grouped dipoles
+# ---------------------------------------------------------------------------
 def edge_displacements(pos_um, parents):
     """(n_seg, 3) positions -> (n_seg, 3) r_j - r_par(j); zero at the root."""
     pos_um = np.asarray(pos_um, dtype=np.float64)
@@ -169,3 +175,25 @@ def whole_cell_dipole(imem, pos_um, parents, order=None):
     d = edge_displacements(pos_um, parents)
     sel = np.flatnonzero(parents >= 0)
     return d[sel].T @ I[sel]
+
+
+def subtree_matrix(parents, order=None):
+    """(n_seg, n_seg) A with I = A @ imem (equation (1) as a matrix): A[j, k] = 1
+    when segment k is in the subtree of j. Depends only on the topology."""
+    parents = np.asarray(parents)
+    return subtree_currents(np.eye(parents.size), parents, order)
+
+
+def group_dipole_matrix(pos_um, parents, group_of_seg, labels, A=None):
+    """(3, n_seg) linear operator M with group_dipoles(...)[0][g] = M @ imem for
+    the group of edges whose child label is in `labels` -- equation (2) as a
+    matrix, so a hybridLFPy probe can return it (get_transformation_matrix).
+    A is subtree_matrix(parents), passed in to reuse it."""
+    pos_um = np.asarray(pos_um, dtype=np.float64)
+    parents = np.asarray(parents)
+    A = subtree_matrix(parents) if A is None else A
+    d = edge_displacements(pos_um, parents)
+    sel = np.flatnonzero((parents >= 0) & np.isin(np.asarray(group_of_seg), labels))
+    if sel.size == 0:
+        return np.zeros((3, parents.size))
+    return d[sel].T @ A[sel]

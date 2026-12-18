@@ -15,19 +15,18 @@ Outputs: RESULTS/lfp_tmp/output_avcn_<stem>_<stimulus>_<side>/ (LFP and figures)
 
 import os
 import sys
-import random
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 import LFPy
-import lfpykit.models as lfpykit_models
 import hybridLFPy
 
 from recon_core.config import params as P
 from recon_core.utils import paths
 from recon_core.physics import tree_dipole
-from recon_core.physics.population import ReconstructionPopulation
+from recon_core.physics.population import (ReconstructionPopulation, PointSourcePotential,
+                                           presettle)
 from LFP_reconstruction import figures
 from recon_core.utils.mpi_utils import (COMM, RANK, broadcast_from_root,
                                   load_mechanisms, set_temperature)
@@ -74,8 +73,8 @@ K_YXL = P.GBC_CONVERGENCE
 SYN_DELAY_LOC = P.GBC_DELAYS
 SYN_DELAY_SCALE = P.SYN_DELAY_SCALE
 
-# blank_onset_ms: the detailed EM morphology leaves a one-sample capacitive
-# transient at finitialize that would otherwise set the whole colour scale.
+# blank_onset_ms (figure only) hides the first 0.2 ms of post-init relaxation
+# of this cell, which does not pre-settle.
 FIGURE_STYLE = figures.FigureStyle(name='AVCN (GBC)', file_prefix='avcn',
                                    trace_gain=60.0, blank_onset_ms=0.2)
 
@@ -114,11 +113,9 @@ class AVCNPopulation(ReconstructionPopulation):
         population exists to produce. With axon_target=None the parent
         behaviour (identity) is restored.
         """
-        from time import time
         if self.axon_target is None:
             return super().set_rotations()
 
-        tic = time()
         if RANK == 0:
             trial_params = {k: v for k, v in self.cellParams.items()
                             if k not in ('custom_fun', 'custom_fun_args')}
@@ -129,20 +126,16 @@ class AVCNPopulation(ReconstructionPopulation):
                 rot = {}
             else:
                 rot = gbc_biophysics.lfpy_align_angles(native, self.axon_target)
-                cell.set_rotation(**rot)
-                achieved = gbc_biophysics.native_axon_direction(cell)
-                print(f'[AVCN] axon aligned: native={np.round(native, 2)} -> '
-                      f'{np.round(achieved, 2)} (target {np.round(self.axon_target, 2)})')
             rotations = [dict(rot) for _ in range(self.POPULATION_SIZE)]
-            print('found cell rotations in %.2f s' % (time() - tic))
         else:
             rotations = None
         return COMM.bcast(rotations, root=0)
 
-    def select_synapse_idx(self, cell, pop_type, idx, layer):
+    def select_synapse_idx(self, cell, pop_type, idx, layer, rng):
         """Endbulbs land on the soma and proximal dendrite, per endbulb_weights."""
         return gbc_biophysics.weighted_endbulb_idx(cell, len(idx),
-                                                   weights=self.endbulb_weights)
+                                                   weights=self.endbulb_weights,
+                                                   rng=rng)
 
     def draw_rand_pos(self, radius_x=ELLIPSE_RADIUS_X, radius_y=ELLIPSE_RADIUS_Y,
                       z_min=0.0, z_max=0.0, min_cell_interdist=1.0, **kwargs):
@@ -204,15 +197,27 @@ class GroupedDipoleMixin:
         # cell is deleted before cellsim returns).
         if hasattr(self, '_chain_prepare'):
             self._chain_prepare(cell)
+        # Pre-settle (PRESETTLE_MS, GBC: nodal K+ leak): at rest at t = 0.
+        fih = presettle(self.PRESETTLE_MS)
         cell.simulate(**self.simulationParams)          # rec_imem=True
+        fih = None
         if hasattr(self, '_chain_collect'):
             self._chain_collect(cellindex)
-        cell.imem[:, :int(round(self.SETTLE_MS / cell.dt))] = 0.0
+        # Resting DC (soma -> axon loop of the nodal leak) removed, as the
+        # MSO/LSO remove_resting: the value at the last blanked sample.
+        n_rest = int(round(self.SETTLE_MS / cell.dt))
+        if self.PRESETTLE_MS > 0:
+            cell.imem = cell.imem - cell.imem[:, n_rest - 1:n_rest]
+        cell.imem[:, :n_rest] = 0.0
 
         # Probes are still honoured: a plain CurrentDipoleMoment gives the
-        # whole-cell reference the groups must sum to.
+        # whole-cell reference the groups must sum to. A probe with
+        # transform(imem) goes through it, as in ReconstructionPopulation.cellsim
+        # (population.PointSourcePotential: t = 0 sample := sample 1; here
+        # imem's settle window, sample 0 included, is already zero).
         for probe in self.probes:
-            probe.data = probe.get_transformation_matrix() @ cell.imem
+            probe.data = (probe.transform(cell.imem) if hasattr(probe, 'transform')
+                          else probe.get_transformation_matrix() @ cell.imem)
             probe.data = ss.decimate(probe.data,
                                      q=self.decimatefrac).astype(np.float32)
             probe.cell = None
@@ -256,6 +261,8 @@ class GBCGroupedPopulation(GroupedDipoleMixin, AVCNPopulation):
 
     GROUPS = {'GBCsoma': gbc_biophysics.GBC_SPIKE_CLASSES,
               'GBCaxon': gbc_biophysics.GBC_TRUNK_CLASSES}
+    #: nodal K+ leak: the cell must be at rest at t = 0 (params.GBC_PRESETTLE_MS)
+    PRESETTLE_MS = P.GBC_PRESETTLE_MS
 
 
 # ---------------------------------------------------------------------------
@@ -301,7 +308,8 @@ def main():
         GIDs={X: [meta[X]['first_gid'], meta[X]['n_neurons']] for X in X_pops},
         X=X_pops,
     )
-    probe = lfpykit_models.PointSourcePotential(
+    # t = 0 sample replaced before decimate (population.PointSourcePotential).
+    probe = PointSourcePotential(
         cell=None, x=PROBE_X, y=PROBE_Y, z=PROBE_Z, sigma=SIGMA,
     )
     pop_label = f'AVCN_{side}'
@@ -344,14 +352,12 @@ def main():
     pop.run()
     COMM.Barrier()
 
-    n_grab = min(args.n_single, len(pop.RANK_CELLINDICES))
-    cell_indices = random.sample(list(pop.RANK_CELLINDICES), n_grab) if n_grab else []
-    single_contribs = (np.stack([pop.output[i]['PointSourcePotential'] * 1e3
-                                 for i in cell_indices], axis=0)
-                       if cell_indices else None)
-    soma_pos = (np.array([[pop.pop_soma_pos[i]['x'], pop.pop_soma_pos[i]['y'],
-                           pop.pop_soma_pos[i]['z']] for i in cell_indices])
-                if cell_indices else None)
+    # Single-cell panels: the same cells whatever the rank count (rank 0 only).
+    sample = pop.single_cell_sample(args.n_single, 'PointSourcePotential')
+    cell_indices, single_contribs, soma_pos = [], None, None
+    if sample is not None and sample[0]:
+        cell_indices, single_contribs, soma_pos = sample
+        single_contribs = single_contribs * 1e3     # (n, n_ch, n_t) uV
 
     pop.collect_data()
     COMM.Barrier()

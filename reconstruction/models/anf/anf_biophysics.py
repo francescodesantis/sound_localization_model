@@ -86,6 +86,9 @@ GBAR = {
 LAST_CV_DETAIL = {}
 
 
+# ---------------------------------------------------------------------------
+# Decoration
+# ---------------------------------------------------------------------------
 def _load_mechanisms():
     """Load the fibre's mechanisms if not already loaded: `jsrna` (models/anf)
     and `khtbc`/`kltbc`/`leak` (models/avcn), via mpi_utils.load_mechanisms.
@@ -180,6 +183,9 @@ def decorate_anf(verbose=False):
               ', '.join(f'{v} {k}' for k, v in sorted(counts.items())))
 
 
+# ---------------------------------------------------------------------------
+# Conduction velocity
+# ---------------------------------------------------------------------------
 def measure_cv(stim_amp=2.0, threshold_mv=0.0, return_traces=False):
     """Conduction velocity along the central axon, m/s, from node_1 to the last
     node (node_0 sits at the soma junction, where the AP is still settling).

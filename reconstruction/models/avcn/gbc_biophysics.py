@@ -38,7 +38,10 @@ REF_NS_II = {
 # GBCsoma = GBC_SPIKE_CLASSES, GBCaxon = GBC_TRUNK_CLASSES. An edge is assigned
 # to its CHILD segment's class.
 GBC_SYN_CLASSES = ('soma', 'primarydendrite', 'secondarydendrite')
-GBC_TRUNK_CLASSES = ('node', 'internode')
+#: 'calyxneck' / 'calyx': the calyx-equivalent terminal on the heminode
+#: (axon_builder.append_calyx), part of the GBC's own axon.
+#: 'arbor' is the SBC axon's terminal arbor class (no GBC section has it).
+GBC_TRUNK_CLASSES = ('node', 'internode', 'calyxneck', 'calyx', 'arbor')
 #: Everything that is not the axon trunk: soma, dendrites, hillock, AIS and the
 #: myelinated stub (mostly somatodendritic return current of the AIS sink).
 GBC_SPIKE_CLASSES = GBC_SYN_CLASSES + ('hillock', 'initialsegment',
@@ -121,20 +124,49 @@ SCALE = {
     # No measurement of the bushy-cell AIS:soma Na ratio exists.
     'nacncoop': {'soma': 1.0, 'hillock': 5.0, 'initialsegment': 5.0, 'unmyelinatedaxon': 3.0,
                  'myelinatedaxon': 0.0, 'primarydendrite': 0.50, 'secondarydendrite': 0.25,
-                 'node': 10.0, 'internode': 0.0},
+                 'node': 10.0, 'calyxneck': 10.0, 'calyx': 10.0, 'arbor': 10.0,
+                 'internode': 0.0},
     'khtbc':    {'soma': 1.0, 'hillock': 2.0, 'initialsegment': 2.0, 'unmyelinatedaxon': 2.0,
                  'myelinatedaxon': 0.01, 'primarydendrite': 0.5, 'secondarydendrite': 0.25,
-                 'node': 3.0, 'internode': 0.0},
+                 'node': 3.0, 'calyxneck': 3.0, 'calyx': 3.0, 'arbor': 3.0,
+                 'internode': 0.0},
     'kltbc':    {'soma': 1.0, 'hillock': 1.0, 'initialsegment': 1.0, 'unmyelinatedaxon': 1.0,
                  'myelinatedaxon': 0.01, 'primarydendrite': 0.5, 'secondarydendrite': 0.25,
-                 'node': 0.0, 'internode': 0.0},
+                 'node': 0.0, 'calyxneck': 0.0, 'calyx': 0.0, 'arbor': 0.0,
+                 'internode': 0.0},
     'ihvcn':    {'soma': 1.0, 'hillock': 0.0, 'initialsegment': 0.5, 'unmyelinatedaxon': 0.0,
                  'myelinatedaxon': 0.0, 'primarydendrite': 0.5, 'secondarydendrite': 0.5,
-                 'node': 0.0, 'internode': 0.0},
+                 'node': 0.0, 'calyxneck': 0.0, 'calyx': 0.0, 'arbor': 0.0,
+                 'internode': 0.0},
     'leak':     {'soma': 1.0, 'hillock': 1.0, 'initialsegment': 1.0, 'unmyelinatedaxon': 0.25,
                  'myelinatedaxon': 0.25e-3, 'primarydendrite': 0.5, 'secondarydendrite': 0.5,
-                 'node': 1.0, 'internode': 1e-3},
+                 'node': 1.0, 'calyxneck': 1.0, 'calyx': 1.0, 'arbor': 1.0,
+                 'internode': 1e-3},
 }
+
+# Low-threshold K (kltbc) on the axon's terminal bare sections, relative to the
+# soma's own kltbc density. Dodson et al. 2003 J Physiol 550:27 (rat calyx of
+# Held, the GBC axon): Kv1.2 sits in "the transition zone between the axon and
+# terminal (the last 20 um)" and suppresses aberrant extra APs. Their density is
+# not given in the text: the soma's own density (x1.0) is used. Without it the
+# heminode end of the synthetic axon fires by itself every ~55 ms (no input).
+TERMINAL_KLT_SCALE = 1.0
+
+# --- nodal K+ leak on the synthetic axon nodes -----------------------------------
+# pas with e_pas = E_K on every 'node' section, as the SBC axon
+# (build_sbc_axon): the leak-type K+ conductance that carries most mammalian
+# nodal K+ (Brohawn et al. 2019 eLife 8:e50403). SOLVED (python
+# models/avcn/axon_builder.py --solve-node-leak) so the median GBC axon node
+# rests at KANDA_NODE_REST_MV after a NODE_LEAK_SETTLE_MS no-input settle
+# (Kanda et al. 2019 Neuron 104:960: nodal rest ~ -82 mV; the calyx of Held
+# terminal rests near -80 mV, Borst et al. 1995 J Physiol 489:825). Without it
+# the nodes rest at -62 to -65 mV and, after a spike, the nodal KHT holds them
+# 13-15 mV below rest for > 15 ms, the opposite sign of the depolarizing
+# afterpotential measured at the calyx (Borst 1995; Kim et al. 2010 J Neurosci
+# 30:15479), and that gradient along the axon is a slow far-field tail.
+KANDA_NODE_REST_MV = -82.0
+NODE_LEAK_SETTLE_MS = 250.0
+NODE_K_LEAK_S_CM2 = 0.005689  # solved for the 9.5 um fibre (re-solved 2026-12-18 with the Spirou GBC soma; was 0.00598)
 
 # --- Reversal potentials / passive (XM13_nacncoop table, RM03 kinetics) ---------
 E_NA   = 50.0     # mV
@@ -153,7 +185,7 @@ RA_AXON = 70.0    # ohm*cm
 # --- myelin capacitance, from the lamella count ------------------------------
 # Myelin thickness (D - gD)/2 at the CNS compact-myelin period of 15.6 nm gives
 # n lamellae, two membranes each, in series:
-#     D = 8 µm, g = 0.65 -> 89.7 lamellae -> CM_MYELIN = 0.9 / 179.5 = 0.00501 µF/cm²
+#     D = 9.5 µm (core 6.175), g = 0.65 -> 106.6 lamellae -> CM_MYELIN = 0.9 / 213.1 = 0.00422 µF/cm²
 MYELIN_LAMELLA_PERIOD_UM = 0.0156
 
 
@@ -185,6 +217,11 @@ COMPARTMENT_OF = {
     # Synthetic extended active axon (axon_builder.py)
     'Node_of_Ranvier': 'node',
     'Internode': 'internode',
+    # Calyx-equivalent terminal on the heminode (axon_builder.append_calyx)
+    'Calyx_Neck': 'calyxneck',
+    'Calyx': 'calyx',
+    # SBC axon terminal arbors (build_sbc_axon)
+    'Terminal_Arbor': 'arbor',
 }
 
 # Fractional weights for realistic endbulb placement: 70% soma (large endbulbs
@@ -198,16 +235,21 @@ ENDBULB_COMPARTMENT_WEIGHTS = {
 }
 
 
-def weighted_endbulb_idx(cell, n, weights=None):
+def weighted_endbulb_idx(cell, n, weights=None, rng=None):
     """Return n segment indices for endbulb placement, weighted by compartment.
 
     weights : dict or None
         Compartment class to fraction. None uses the GBC default
-        (ENDBULB_COMPARTMENT_WEIGHTS, 70/20/5/5). Pass an override for the SBC,
-        which has few large axosomatic endbulbs, e.g.
-        {'soma': 0.85, 'primarydendrite': 0.15}.
+        (ENDBULB_COMPARTMENT_WEIGHTS, 70/20/5/5). The SBC passes
+        P.SBC_ENDBULB_WEIGHTS = {'soma': 1.0} (axosomatic endbulbs).
+    rng : numpy Generator or None
+        The populations pass the cell's own generator
+        (ReconstructionPopulation.cell_rng); None draws from the global NumPy
+        generator.
     """
     import numpy as np
+    if rng is None:
+        rng = np.random
     weights = dict(weights if weights is not None else ENDBULB_COMPARTMENT_WEIGHTS)
     segs = {cls: seg_idx_for_classes(cell, (cls,)) for cls in weights}
     # missing compartments: redistribute the fraction to soma
@@ -218,10 +260,10 @@ def weighted_endbulb_idx(cell, n, weights=None):
     counts = {cls: int(round(n * w)) for cls, w in weights.items() if len(segs.get(cls, []))}
     counts['soma'] = counts.get('soma', 0) + (n - sum(counts.values()))
     # sample per compartment class, then shuffle
-    parts = [np.random.choice(segs[cls], size=cnt, replace=True).astype('int32')
+    parts = [rng.choice(segs[cls], size=cnt, replace=True).astype('int32')
              for cls, cnt in counts.items() if cnt > 0]
     idx = np.concatenate(parts) if parts else np.arange(n, dtype='int32')
-    np.random.shuffle(idx)
+    rng.shuffle(idx)
     return idx
 
 
@@ -238,7 +280,9 @@ def _classify_sections():
     cls = {}
     for name, comp in COMPARTMENT_OF.items():
         sl = getattr(h, name, None)
-        if sl is None:
+        # A hoc name may be a Section rather than a SectionList (the MSO cell's
+        # `soma` section shadows the 'soma' list name): skip anything else.
+        if sl is None or not sl.hname().startswith('SectionList'):
             continue
         for sec in sl:
             cls[sec.name()] = comp
@@ -383,6 +427,22 @@ def decorate_gbc(cell=None, set_nseg=True, verbose=False, cell_type='II'):
             if hasattr(seg, 'erev_leak'):
                 seg.erev_leak = E_LEAK
 
+    # 3) Kv1 in the axon -> terminal transition zone (TERMINAL_KLT_SCALE)
+    for sec in terminal_bare_sections(compartment_of):
+        if not h.ismembrane('kltbc', sec=sec):
+            sec.insert('kltbc')
+        for seg in sec:
+            seg.gbar_kltbc = soma_density['kltbc'] * TERMINAL_KLT_SCALE
+            seg.ek = E_K
+
+    # 4) nodal K+ leak (NODE_K_LEAK_S_CM2)
+    for sec in h.allsec():
+        if (compartment_of.get(sec.name(), 'soma') in ('node', 'calyxneck', 'calyx', 'arbor')
+                and NODE_K_LEAK_S_CM2 > 0):
+            sec.insert('pas')
+            for seg in sec:
+                seg.g_pas, seg.e_pas = NODE_K_LEAK_S_CM2, E_K
+
     if verbose:
         n_sec = len(list(h.allsec()))
         tot_area = sum(_section_area_um2(s) for s in h.allsec())
@@ -391,6 +451,20 @@ def decorate_gbc(cell=None, set_nseg=True, verbose=False, cell_type='II'):
         print('[decorate_gbc] soma densities (S/cm^2): ' +
               ', '.join(f'{m}={soma_density[m]:.3e}' for m in soma_density))
     return soma_density
+
+
+def terminal_bare_sections(compartment_of):
+    """The axon -> terminal transition zone that carries Kv1 (Dodson et al.
+    2003: "the last 20 um"): every calyx neck plus the heminode it hangs from.
+    Empty for a cell without a calyx (the SBC)."""
+    out = []
+    for sec in h.allsec():
+        if compartment_of.get(sec.name(), 'soma') == 'calyxneck':
+            parent = sec.parentseg()
+            if parent is not None and compartment_of.get(parent.sec.name(), 'soma') == 'node':
+                out.append(parent.sec)
+            out.append(sec)
+    return out
 
 
 def segment_compartment_classes(cell):

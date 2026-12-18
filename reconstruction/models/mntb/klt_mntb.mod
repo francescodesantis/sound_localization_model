@@ -1,58 +1,55 @@
-: MNTB copy of models/mso/klt.mod, unique SUFFIX klt_mntb, same kinetics.
-:
-: Gating rates carry Q10 = 3.0 from the 22 degC the Rothman & Manis 2003
-: kinetics were fitted at (tadj ~ 5.21 at 37 degC); gmax is not scaled.
+: MNTB low-threshold K (Kv1), Wang et al. 1998 J Physiol 509:183 (ILT, fitted
+: to mouse MNTB, 20-22 degC; ModelDB 3454 lt.mod): g = gbar*l*r.
+: Rates carry Q10 = 3.0 from 21 degC (midpoint of Wang's 20-22); gbar unscaled.
 
 NEURON {
     SUFFIX klt_mntb
     USEION k READ ek WRITE ik
     RANGE gbar
-    GLOBAL q10
+    GLOBAL q10, tref
 }
+
+UNITS { (mV) = (millivolt) (S) = (mho) (mA) = (milliamp) }
 
 PARAMETER {
+    gbar = 0.002 (S/cm2)
     q10 = 3.0
-    gbar = 0.02 (S/cm2)
+    tref = 21 (degC)
+    kal = 1.2 (/ms)    eal = 0.03512 (/mV)
+    kbl = 0.2248 (/ms) ebl = -0.0319 (/mV)
+    kar = 0.0438 (/ms) ear = -0.0053 (/mV)
+    kbr = 0.0562 (/ms) ebr = -0.0047 (/mV)
 }
 
-STATE { w h }
+ASSIGNED { v (mV) ek (mV) ik (mA/cm2) celsius (degC) tadj linf rinf ltau (ms) rtau (ms) }
 
-ASSIGNED {
-    celsius (degC)
-    tadj
-    v   (mV)
-    ek  (mV)
-    ik  (mA/cm2)
-}
+STATE { l r }
 
 BREAKPOINT {
     SOLVE states METHOD cnexp
-    ik = gbar * w^4 * h * (v - ek)
+    ik = gbar * l * r * (v - ek)
 }
 
 INITIAL {
-    tadj = q10^((celsius - 22) / 10)
-    w = winf(v)
-    h = hinf(v)
+    rates(v)
+    l = linf
+    r = rinf
 }
 
 DERIVATIVE states {
-    w' = (winf(v) - w) * tadj / wtau(v)
-    h' = (hinf(v) - h) * tadj / htau(v)
+    rates(v)
+    l' = (linf - l) / ltau
+    r' = (rinf - r) / rtau
 }
 
-FUNCTION winf(v(mV)) {
-    winf = (1 / (1 + exp(-(v + 48) / 6)))^0.25
-}
-
-FUNCTION wtau(v(mV)) (ms) {
-    wtau = 100 / (6*exp((v+60)/6) + 16*exp(-(v+60)/45)) + 1.5
-}
-
-FUNCTION hinf(v(mV)) {
-    hinf = 1 / (1 + exp((v + 43) / 6))
-}
-
-FUNCTION htau(v(mV)) (ms) {
-    htau = 1000 / (exp((v+60)/20) + exp(-(v+60)/8)) + 50
+PROCEDURE rates(v (mV)) { LOCAL al, bl, ar, br
+    tadj = q10^((celsius - tref) / 10)
+    al = kal * exp(eal * v)
+    bl = kbl * exp(ebl * v)
+    ar = kar * exp(ear * v)
+    br = kbr * exp(ebr * v)
+    linf = al / (al + bl)
+    ltau = 1 / ((al + bl) * tadj)
+    rinf = ar / (ar + br)
+    rtau = 1 / ((ar + br) * tadj)
 }

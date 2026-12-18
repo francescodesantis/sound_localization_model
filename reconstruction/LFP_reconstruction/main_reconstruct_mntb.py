@@ -2,39 +2,43 @@
 """Near-field LFP of the MNTB principal-cell population.
 
 Each principal cell is driven by one calyx of Held from the contralateral GBC
-(GBC_{contra} -> MNTB_{side}). This is the postsynaptic field; --with-calyx
-adds the co-located presynaptic calyx (prespike) population
-(main_reconstruct_calyx.py). The GBC axon crossing the midline belongs to
-the AVCN generator.
+(GBC_{contra} -> MNTB_{side}). This is the postsynaptic field; the calyx
+presynaptic terminal (prespike) is not modelled. The GBC axon crossing the
+midline belongs to the AVCN generator.
 
   mpiexec -n 4 python LFP_reconstruction/main_reconstruct_mntb.py --pic-file RESULTS/<f>.pic \
-      --angle 0 --side L --n-cells 3600 [--with-calyx]
+      --angle 0 --side L --n-cells 3600
 
-Outputs: RESULTS/lfp_tmp/output_mntb_<stem>_<stimulus>_<side>/ (and
-output_mntb_calyx_* plus a combined figure with --with-calyx).
+Outputs: RESULTS/lfp_tmp/output_mntb_<stem>_<stimulus>_<side>/.
 """
 
 import os
 import sys
-import random
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
-import lfpykit.models as lfpykit_models
 import hybridLFPy
 
-from recon_core.utils import io_utils, paths
+from recon_core.utils import paths
 from recon_core.config import params as P
-from recon_core.physics.population import ReconstructionPopulation
+from recon_core.config import mntb_axon
+from recon_core.physics.population import ReconstructionPopulation, PointSourcePotential
 from LFP_reconstruction import figures
 from recon_core.utils.mpi_utils import (COMM, RANK, broadcast_from_root,
                                   load_mechanisms, set_temperature)
 
 MNTB_DIR = paths.MNTB_MODELS_DIR
-HOC_FILE = os.path.join(MNTB_DIR, 'mntb_model_active.hoc')
 
-# namntb lives in models/mntb; klt/kht/ih come from models/mso.
+
+def hoc_file(side):
+    """The MNTB cell with its axon, per side (models/mntb/build_mntb_axon.py:
+    the left hoc is the model-z mirror of the right)."""
+    return os.path.join(MNTB_DIR, mntb_axon.HOC[side])
+
+
+# namntb, klt/kht/ih_mntb live in models/mntb; models/mso is loaded too
+# (other nuclei's mechanisms, no clash).
 load_mechanisms(MNTB_DIR, paths.MSO_MODELS_DIR)
 set_temperature(P.BODY_TEMPERATURE_C)
 
@@ -62,22 +66,35 @@ class MNTBPopulation(ReconstructionPopulation):
     PER_POP_SYN = P.MNTB_SYNAPSES
     N_POST_TOTAL = N_MNTB_TOTAL
 
-    def select_synapse_idx(self, cell, pop_type, idx, layer):
+    def select_synapse_idx(self, cell, pop_type, idx, layer, rng):
         """The calyx of Held is axosomatic: it engulfs the soma, so place it there."""
         soma_segs = cell.get_idx('soma')
         if pop_type == 'GBC' and len(soma_segs) > 0:
-            return np.random.choice(soma_segs, size=len(idx),
-                                    replace=True).astype('int32')
+            return rng.choice(soma_segs, size=len(idx),
+                              replace=True).astype('int32')
         return idx
 
     def draw_rand_pos(self, radius_x=ELLIPSE_RADIUS_X, radius_y=ELLIPSE_RADIUS_Y,
                       z_min=0.0, z_max=0.0, min_cell_interdist=1.0, **kwargs):
-        """Fill the MNTB cylinder (z collapsed), ordered tonotopically along x."""
-        return self.rejection_sample_ellipse(
+        """Fill the MNTB disk (z collapsed), ordered tonotopically along x.
+
+        Model +x is lateral on both sides (ROTATION_MNTB) and high CF is medial,
+        so cells are returned in DESCENDING x: index 0 (lowest CF) is the most
+        lateral. The index -> GBC input mapping (post_index) is by index, so it
+        is unchanged.
+
+        The disk stays in the model x-y plane: hybridLFPy assigns synapses by
+        the absolute z of each segment (MNTB_LAYERS), so moving cells off z = 0
+        would strip their inputs. Its long axis (model y) is therefore not the
+        rostrocaudal axis; positions enter only the near-field LFP, not the
+        whole-cell dipole records.
+        """
+        flat = self.rejection_sample_ellipse(
             extents={'x': (-radius_x, radius_x), 'y': (-radius_y, radius_y),
                      'z': (z_min, z_max)},
             sample_order=('x', 'y', 'z'), ellipse_axes=('x', 'y'),
             min_cell_interdist=min_cell_interdist, sort_axis='x')
+        return flat[::-1]
 
 
 # ---------------------------------------------------------------------------
@@ -91,9 +108,6 @@ def main():
     parser.add_argument('--side',     type=str, default='L', choices=['L', 'R'])
     parser.add_argument('--n-cells',  type=int, default=100, dest='n_cells')
     parser.add_argument('--n-single', type=int, default=5, dest='n_single')
-    parser.add_argument('--with-calyx', action='store_true', dest='with_calyx',
-                        help='also simulate the co-located calyx-of-Held prespike '
-                             'generator and sum its LFP (Phase 3)')
     args = parser.parse_args()
 
     side        = args.side
@@ -122,17 +136,10 @@ def main():
     n_syn_per_pop = {X: int(k_arr[:, j].sum()) for j, X in enumerate(X_pops)}
 
     _run_population(
-        MNTBPopulation, HOC_FILE, X_pops, meta, spikes_dir, output_dir,
+        MNTBPopulation, hoc_file(side), X_pops, meta, spikes_dir, output_dir,
         k_yxl_local, j_yx_local, tau_yx_local, syn_delay_loc, syn_delay_scale,
         n_syn_per_pop, args, seed=46, title='MNTB', fig_prefix='mntb',
         per_pop_syn=None, v_init=V_INIT)
-
-    # ----- co-located calyx prespike generator -----
-    if args.with_calyx:
-        from LFP_reconstruction import main_reconstruct_calyx as calyx_mod
-        calyx_mod.run_calyx(args, meta, spikes_dir, stem, contra_side)
-        if RANK == 0:
-            _plot_combined(output_dir, args, stem)
 
 
 def _run_population(PopClass, hoc_file, X_pops, meta, spikes_dir, output_dir,
@@ -147,7 +154,8 @@ def _run_population(PopClass, hoc_file, X_pops, meta, spikes_dir, output_dir,
         GIDs={X: [meta[X]['first_gid'], meta[X]['n_neurons']] for X in X_pops},
         X=X_pops,
     )
-    probe = lfpykit_models.PointSourcePotential(
+    # t = 0 sample replaced before decimate (population.PointSourcePotential).
+    probe = PointSourcePotential(
         cell=None, x=PROBE_X, y=PROBE_Y, z=PROBE_Z, sigma=SIGMA)
 
     pop_label = f'{title}_{side}'
@@ -155,7 +163,9 @@ def _run_population(PopClass, hoc_file, X_pops, meta, spikes_dir, output_dir,
         n_syn_per_pop=n_syn_per_pop, y=pop_label,
         cellParams={'morphology': hoc_file, 'passive': False, 'v_init': v_init,
                     'dt': DT, 'tstart': 0., 'tstop': TSTOP, 'nsegs_method': None},
-        rand_rot_axis=['z'],
+        # No random rotation: the axon points at the LSO / MSO; a z rotation
+        # would swing it off its targets.
+        rand_rot_axis=[],
         simulationParams={'rec_imem': True},
         populationParams={'number': args.n_cells,
                           'radius': ELLIPSE_RADIUS_Y,
@@ -175,12 +185,12 @@ def _run_population(PopClass, hoc_file, X_pops, meta, spikes_dir, output_dir,
     pop.run()
     COMM.Barrier()
 
-    n_grab = min(args.n_single, len(pop.RANK_CELLINDICES))
-    cell_indices = random.sample(list(pop.RANK_CELLINDICES), n_grab)
-    single_contribs = np.stack(
-        [pop.output[i]['PointSourcePotential'] * 1e3 for i in cell_indices], axis=0)
-    soma_pos = np.array([[pop.pop_soma_pos[i]['x'], pop.pop_soma_pos[i]['y'],
-                          pop.pop_soma_pos[i]['z']] for i in cell_indices])
+    # Single-cell panels: the same cells whatever the rank count (rank 0 only).
+    sample = pop.single_cell_sample(args.n_single, 'PointSourcePotential')
+    cell_indices, single_contribs, soma_pos = [], None, None
+    if sample is not None and sample[0]:
+        cell_indices, single_contribs, soma_pos = sample
+        single_contribs = single_contribs * 1e3     # (n, n_ch, n_t) uV
 
     pop.collect_data()
     COMM.Barrier()
@@ -199,37 +209,6 @@ def _run_population(PopClass, hoc_file, X_pops, meta, spikes_dir, output_dir,
                          stimulus_freq=meta.get('stim_freq_hz'),
                          single_contribs=single_contribs, soma_pos=soma_pos,
                          cell_gids=cell_indices, dt_ms=DT)
-
-
-def _plot_combined(output_dir, args, stem):
-    """Sum principal and calyx PointSourcePotential, then plot the composite."""
-    import matplotlib
-    matplotlib.use('Agg')
-    import matplotlib.pyplot as plt
-
-    calyx_dir = paths.output_dir_for('lfp', stem, f'angle{args.angle}', args.side,
-                                     prefix='mntb_calyx')
-    if not all(os.path.exists(os.path.join(d, 'PointSourcePotential_sum.h5'))
-               for d in (output_dir, calyx_dir)):
-        print('Warning: missing principal or calyx LFP; skipping combined plot.')
-        return
-    princ, srate = io_utils.read_lfp_sum(output_dir)
-    calyx, _ = io_utils.read_lfp_sum(calyx_dir)
-    comp = princ + calyx
-    tvec = np.arange(comp.shape[1]) / srate * 1e3
-
-    best = int(np.argmax(np.abs(comp).max(axis=1)))
-    fig, ax = plt.subplots(figsize=(9, 5), constrained_layout=True)
-    ax.plot(tvec, princ[best], color='steelblue', lw=1.0, label='principal (postsynaptic)')
-    ax.plot(tvec, calyx[best], color='darkorange', lw=1.0, label='calyx (prespike)')
-    ax.plot(tvec, comp[best],  color='k', lw=1.3, label='composite')
-    ax.set_xlabel('Time (ms)'); ax.set_ylabel('LFP (uV)')
-    ax.set_title(f'MNTB composite LFP (probe z={PROBE_Z[best]:.0f} um) | '
-                 f'side {args.side} | angle {args.angle}')
-    ax.legend(fontsize=8)
-    out = os.path.join(output_dir, 'figures', 'mntb_lfp_composite.png')
-    fig.savefig(out, dpi=150); plt.close(fig)
-    print(f'Combined LFP figure saved -> {out}')
 
 
 if __name__ == '__main__':

@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
-"""MNTB ABR: principal cell and calyx of Held through the 4-sphere head model.
+"""MNTB ABR: the principal cell through the 4-sphere head model.
 
-Two co-located generators, both driven by the contralateral GBC spike train:
+One generator, driven by the contralateral GBC spike train:
   principal   MNTB principal cell (calyx EPSC somatodendritic sink)
-  calyx       calyx of Held presynaptic terminal (prespike), leading the
-              postsynaptic sink by GBC_MNTB_SYNAPTIC_MS
 The GBC axon crossing the midline is part of the AVCN generator and is not
-added here.
+added here. The calyx presynaptic terminal (prespike) is not modelled: no
+other axon terminal is, and its scalp share was < 2% of wave III.
 
   mpiexec -n 4 python ABR_reconstruction/main_abr_mntb.py --pic-file RESULTS/<f>.pic \
       --angle 0 --side both
 
 Outputs: RESULTS/abr_tmp/output_mntb_<stem>_<stimulus>_<side>/ (ABR.h5 with
-principal, calyx and composite; figures) and the dipole records.
+principal and composite; figures) and the dipole records.
 """
 import os
 import sys
@@ -37,16 +36,15 @@ from recon_core.utils.mpi_utils import COMM, RANK, broadcast_from_root, reduce_s
 # MNTB LFP machinery (importing it also loads the MNTB/MSO mechanisms).
 from LFP_reconstruction.main_reconstruct_mntb import (
     MNTBPopulation, ELLIPSE_RADIUS_X, ELLIPSE_RADIUS_Y, LAYER_BOUNDARIES,
-    HOC_FILE as MNTB_HOC,
+    hoc_file as mntb_hoc,
 )
-from LFP_reconstruction.main_reconstruct_calyx import CalyxPopulation, CALYX_HOC
 from LFP_reconstruction.main_reconstruct import _extract_spikes
 
 DT, TSTOP, SRATE = P.DT, P.TSTOP, P.SRATE
 V_INIT = P.MNTB_V_INIT
 N_MNTB_TOTAL = P.N_MNTB_TOTAL
 
-# Side-specific rotation (head_geometry.ROTATION_MNTB): the pre-calyx fibre is
+# Side-specific rotation (head_geometry.ROTATION_MNTB): model x is
 # mediolateral and mirrored across sides.
 MNTB_POS_UM = P.MNTB_POS_UM
 ROTATION = P.ROTATION_MNTB
@@ -57,18 +55,17 @@ _pic_stem = paths.pic_stem
 # charge, which p = sum(r * i) turns into a position-dependent artefact. No
 # synaptic current can arrive before the NEST GBC spike (>= ANFs2GBCs) plus the
 # generator's own delay, so that window is blanked.
-SETTLE_MS = {'principal': P.BRAINSTEM.SYN_DELAYS.ANFs2GBCs + P.MNTB_DELAYS[0],
-             'calyx': P.BRAINSTEM.SYN_DELAYS.ANFs2GBCs + P.CALYX_DELAYS[0]}
+SETTLE_MS = {'principal': P.BRAINSTEM.SYN_DELAYS.ANFs2GBCs + P.MNTB_DELAYS[0]}
 
 POPULATIONS = {
-    'principal': dict(popclass=MNTBPopulation, hoc=MNTB_HOC, seed=46,
+    'principal': dict(popclass=MNTBPopulation, hoc=mntb_hoc, seed=46,   # hoc(side)
                       syn_delay=P.MNTB_DELAYS[0],  label='principal'),
-    # Same seed as the principal cells: calyx i sits on principal cell i.
-    'calyx':     dict(popclass=CalyxPopulation, hoc=CALYX_HOC, seed=46,
-                      syn_delay=P.CALYX_DELAYS[0], label='calyx'),
 }
 
 
+# ---------------------------------------------------------------------------
+# Simulation
+# ---------------------------------------------------------------------------
 def _run_one_source(pop_name, side, args, meta):
     """Run one MNTB generator, summing a whole-cell dipole (3, T) nA.µm on rank 0."""
     from lfpykit import CurrentDipoleMoment
@@ -105,10 +102,10 @@ def _run_one_source(pop_name, side, args, meta):
     pop_label = f'{cfg["label"]}_{side}'
     pop = cfg['popclass'](
         n_syn_per_pop=n_syn_per_pop, y=pop_label,
-        cellParams={'morphology': cfg['hoc'], 'passive': False, 'v_init': V_INIT,
+        cellParams={'morphology': cfg['hoc'](side), 'passive': False, 'v_init': V_INIT,
                     'dt': DT, 'tstart': 0., 'tstop': TSTOP, 'nsegs_method': None},
-        # No random rotation: the pre-calyx fibres share one mediolateral
-        # direction, so their dipoles sum coherently.
+        # No random rotation: every cell takes the anatomical orientation
+        # (ROTATION_MNTB), so the dipoles sum coherently.
         rand_rot_axis=[],
         simulationParams={'rec_imem': True},
         populationParams={'number': args.n_cells,
@@ -138,6 +135,9 @@ def _run_one_source(pop_name, side, args, meta):
     return glob, output_dir
 
 
+# ---------------------------------------------------------------------------
+# Scalp projection and figure
+# ---------------------------------------------------------------------------
 def _apply_head_model(sources, output_dir, electrode_names):
     """Project each generator from the MNTB position and sum at the scalp."""
     lo, hi = P.BAND_DEFAULT
@@ -170,7 +170,7 @@ def _plot_abr(output_dir, V_out, electrode_names, srate, cond_label, side,
                  zorder=3 if key == 'composite' else 2)
     ax0.axhline(0, color='k', lw=0.4, ls=':')
     ax0.set_ylabel('Cz potential (µV)')
-    ax0.set_title(f'MNTB ABR (principal + calyx prespike) | {cond_label} | '
+    ax0.set_title(f'MNTB ABR (principal cell) | {cond_label} | '
                   f'side {side} | N={n_cells}')
     ax0.legend(fontsize=9)
     diff = V_out['composite'][cz] - V_out['composite'][m1]
@@ -184,6 +184,9 @@ def _plot_abr(output_dir, V_out, electrode_names, srate, cond_label, side,
     print(f'ABR figure saved -> {path}')
 
 
+# ---------------------------------------------------------------------------
+# CLI entry point
+# ---------------------------------------------------------------------------
 def _cond_value(args):
     """Raw stimulus key the spike cache is stored under (angle, seconds or dB)."""
     return paths.condition_key(args.angle, args.itd_us, args.ild_db)[0]
@@ -211,7 +214,7 @@ def main():
     args = parser.parse_args()
 
     sides = ['L', 'R'] if args.side == 'both' else [args.side]
-    parts = ['principal', 'calyx']
+    parts = list(POPULATIONS)
     stem  = _pic_stem(paths.resolve_pic(args.pic_file))
 
     meta_by_side = {

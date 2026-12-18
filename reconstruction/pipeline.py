@@ -41,10 +41,16 @@ SCRIPT = {'anf': 'main_abr_anf.py', 'avcn': 'main_abr_avcn.py',
           'mntb': 'main_abr_mntb.py', 'mso': 'main_abr.py', 'lso': 'main_abr_lso.py'}
 # Generators each nucleus writes. AVCN and MNTB file theirs under 'binaural'
 # (their response does not depend on the other ear); MSO and LSO under the condition.
-GENERATORS = {'avcn': ('GBCsoma', 'GBCaxon', 'SBC'), 'mntb': ('principal', 'calyx'),
-              'mso': ('postsynaptic',), 'lso': ('synaptic',)}
+GENERATORS = {'avcn': ('GBCsoma', 'GBCaxon', 'SBC'), 'mntb': ('principal',),
+              'mso': ('postsynaptic', 'axon'), 'lso': ('synaptic', 'axon')}
+#: Generators only one record-set variant writes: the NEURON chain's SBC has its
+#: axon template (AVCN:SBCaxon); the NEST-driven pipeline writes none.
+VARIANT_GENERATORS = {('avcn', 'chain'): ('SBCaxon',)}
 
 
+# ---------------------------------------------------------------------------
+# Arguments and selectors
+# ---------------------------------------------------------------------------
 def build_parser(mode):
     """Command-line interface, identical for 'nest' and 'chain'."""
     ap = argparse.ArgumentParser(
@@ -130,9 +136,14 @@ def anf_generators(args):
             *P.ANF_JUNCTION_GROUPS[args.anf_source])
 
 
-def record_paths(nucleus, dipoles_dir, args, sides=None):
-    """Dipole records `nucleus` must leave behind for this run."""
+# ---------------------------------------------------------------------------
+# Records and staleness
+# ---------------------------------------------------------------------------
+def record_paths(nucleus, dipoles_dir, args, sides=None, variant=None):
+    """Dipole records `nucleus` must leave behind for this run (`variant`
+    'chain' adds the chain-only generators, VARIANT_GENERATORS)."""
     gens = anf_generators(args) if nucleus == 'anf' else GENERATORS[nucleus]
+    gens = tuple(gens) + VARIANT_GENERATORS.get((nucleus, variant), ())
     cond = args.condition if nucleus in ('mso', 'lso') else 'binaural'
     sides = sides_for(nucleus, args.condition, args.side) if sides is None else sides
     return [os.path.join(dipoles_dir, f'{NUCLEUS_UPPER[nucleus]}__{g}__{s}__{cond}.h5')
@@ -141,7 +152,16 @@ def record_paths(nucleus, dipoles_dir, args, sides=None):
 
 def needs_run(record_list, variant=None):
     """True unless every record exists, is at full N and carries the weight
-    tag of its pipeline (ANF records have no synapses and are not checked)."""
+    tag of its pipeline (ANF records have no synapses and are not checked).
+    An MNTB record of another mntb_model version is not done, nor a GBC record
+    of another gbc_model version, nor an MSO/LSO
+    record of another axon_model version, nor
+    a proximal + axon pair whose halves come from different runs
+    (io_utils.unpaired_runs, the check main_abr_full._discover applies).
+    Chain variant: an AVCN SBC / SBCaxon record of another or no
+    sbc_axon_model is not done, nor an SBC + SBCaxon pair of two runs (the
+    caller's record_paths(..., variant='chain') asks for both halves)."""
+    pairs, sbc_pairs = [], []
     for path in record_list:
         if not os.path.exists(path):
             return True
@@ -149,11 +169,30 @@ def needs_run(record_list, variant=None):
         if (attrs.get('nucleus') != 'ANF'
                 and attrs.get('syn_weights') != io_utils.syn_weights_for(variant)):
             return True
+        if attrs.get('nucleus') == 'MNTB' and not io_utils.mntb_model_current(attrs):
+            return True
+        if not io_utils.gbc_model_current(attrs):
+            return True
+        if not io_utils.sbc_axon_model_current(attrs, variant):
+            return True
+        if variant == io_utils.SBC_AXON_VARIANT and io_utils.is_sbc_pair_record(attrs):
+            sbc_pairs.append((os.path.basename(path), attrs))
+        if attrs.get('nucleus') in ('MSO', 'LSO'):
+            if not io_utils.axon_model_current(attrs):
+                return True
+            pairs.append((os.path.basename(path), attrs))
         if attrs.get('n_cells') != attrs.get('n_total'):
             return True
-    return False
+    unpaired = io_utils.unpaired_runs(pairs)
+    unpaired.update(io_utils.unpaired_runs(sbc_pairs, rerun='the chain SBC'))
+    for msg in unpaired.values():
+        print(f'  [needs_run] {msg}')
+    return bool(unpaired)
 
 
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
 def default_out_dir(args, mode):
     stem = paths.pic_stem(args.pic_file)
     _, label = condition_key(args)
@@ -230,6 +269,9 @@ def figure_commands(args, out_dir, variant=None):
     ]
 
 
+# ---------------------------------------------------------------------------
+# Run
+# ---------------------------------------------------------------------------
 def _execute(cmd, what, dry_run):
     print(f'\n--- {what}\n    {" ".join(cmd)}', flush=True)
     if dry_run:
@@ -260,7 +302,8 @@ def _plan(mode, args, out_dir):
                     steps.append((NUCLEUS_UPPER[nucleus], cmd))
     else:
         chained = [p for n in NUCLEI[1:]
-                   for p in record_paths(n, ddir, args, sides=('L', 'R'))]
+                   for p in record_paths(n, ddir, args, sides=('L', 'R'),
+                                         variant=variant)]
         if force or needs_run(chained, variant):
             steps.append(('NEURON chain (GBC/SBC -> MNTB -> MSO/LSO)', chain_command(args)))
     steps.append(('composite ABR', composite_command(args, out_dir, variant)))

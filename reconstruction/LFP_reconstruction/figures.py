@@ -38,10 +38,15 @@ class FigureStyle:
                                 percentile (LSO), whose axonal signal spans
                                 orders of magnitude across channels
     trace_gain    stacked-trace height as a fraction of the channel spacing
-    blank_onset_ms  zero the first N ms before scaling. NEURON's finitialize
-                    leaves a one-sample capacitive transient that would
-                    otherwise set the colour scale; only the detailed bushy
-                    cells are affected.
+    blank_onset_ms  zero the first N ms before scaling (figure only; the
+                    saved LFP is untouched). It was added because NEURON's
+                    finitialize left a one-sample capacitive transient that set
+                    the colour scale; the LFP probe now replaces that sample
+                    before the decimate (population.PointSourcePotential, Task
+                    6.3), so for the transient the blank is redundant. It is
+                    kept for the detailed bushy cells, where it now only hides
+                    their first 0.2 ms of post-init relaxation (these cells do
+                    not pre-settle).
     index_label   optional callable(gid, n_total) returning the tonotopic index
                   each single-cell panel stands for
     probe_axis    which model axis the probe runs along, the nucleus's

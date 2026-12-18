@@ -7,7 +7,7 @@ morphologically detailed NEURON cells; its current dipole is projected through
 a 4-sphere head model and the nuclei are summed into the composite ABR.
 
 Nuclei: auditory nerve (ANF), anteroventral cochlear nucleus (globular and
-spherical bushy cells), MNTB (principal cell and calyx of Held), MSO, LSO.
+spherical bushy cells), MNTB (principal cell), MSO, LSO.
 
 ## Installation
 
@@ -66,8 +66,11 @@ reconstruction/
   models/              NEURON morphologies (.hoc) and mechanisms (.mod)
 ```
 
-Synaptic weights, delays, population sizes and convergences are read from
-`simulate/models/lif/params.py`; reconstruction-only constants live
-in `recon_core/config/params.py`.
+Synaptic weights, delays, population sizes and convergences are read live from
+`simulate/models/lif/params.py`; reconstruction-only constants live in
+`recon_core/config/params.py`. The NEST-driven pipeline uses NEST's delays as
+they are. The chain carries the GBC -> MNTB, MNTB -> MSO/LSO and SBC -> MSO/LSO
+axons in NEURON and adds only the synaptic delay; ANF -> AVCN is the mean
+conduction time of the modelled auditory-nerve cable.
 
 See `commands.txt` for every option and the LFP commands.

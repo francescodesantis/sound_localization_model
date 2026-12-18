@@ -30,6 +30,9 @@ sys.path.insert(0, brainstem.SIMULATE_DIR)
 POPS = ['ANF', 'SBC', 'MNTBC', 'LNTBC']
 
 
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
 def _write_pop(data_side, pop, label, spikes_dir, metadata):
     """Extract one population from data_side dict, write GDF, update metadata."""
     pop_data   = data_side[pop]
@@ -75,6 +78,9 @@ def _select_condition(angle_map, key):
     raise KeyError(f'condition {key} not found; available: {sorted(angle_map)}')
 
 
+# ---------------------------------------------------------------------------
+# Extraction
+# ---------------------------------------------------------------------------
 def extract_and_save(pic_file, angle, side, spikes_dir):
     """
     Load pic_file, extract presynaptic spikes for the given angle/side,
@@ -82,7 +88,7 @@ def extract_and_save(pic_file, angle, side, spikes_dir):
 
     Extracts:
       SBC_{contra_side}   contralateral SBC (MSO medial dendrite input)
-      GBC_{contra_side}   contralateral GBC (MNTB calyx drive, decussating)
+      GBC_{contra_side}   contralateral GBC (MNTB calyx-synapse drive, decussating)
       SBC_{side}          ipsilateral SBC   (lateral dendrite input)
       MNTBC_{side}        ipsilateral MNTBC (soma inhibition)
       LNTBC_{side}        ipsilateral LNTBC (soma inhibition)
@@ -114,7 +120,7 @@ def extract_and_save(pic_file, angle, side, spikes_dir):
     for pop in POPS:
         _write_pop(data_ipsi, pop, f'{pop}_{side}', spikes_dir, metadata)
 
-    # Contralateral SBC (lateral dendrite excitation)
+    # Contralateral SBC (medial dendrite excitation)
     _write_pop(data_contra, 'SBC', f'SBC_{contra_side}', spikes_dir, metadata)
 
     # Contralateral GBC, the calyx-of-Held drive for the MNTB pipeline (the GBC
@@ -123,8 +129,8 @@ def extract_and_save(pic_file, angle, side, spikes_dir):
     _write_pop(data_contra, 'GBC', f'GBC_{contra_side}', spikes_dir, metadata)
 
     # Ipsilateral GBC output train. Like LSO_{side} this is an OUTPUT, not an
-    # input: the NEST reference the NEURON GBC is compared against
-    # (validate_nest_vs_neuron.py). The MSO, LSO and MNTB ignore it.
+    # input: the NEST reference for NEST-vs-NEURON comparisons. The MSO, LSO and
+    # MNTB ignore it.
     if 'GBC' in data_ipsi:
         _write_pop(data_ipsi, 'GBC', f'GBC_{side}', spikes_dir, metadata)
 

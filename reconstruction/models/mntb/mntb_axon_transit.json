@@ -1,0 +1,20 @@
+{
+  "mso_ms": 0.12335513458131153,
+  "lso_ms": 0.14491205062964685,
+  "at_pipeline_dt": {
+    "mso_ms": 0.1274809249829394,
+    "lso_ms": 0.14457521059903744
+  },
+  "drive": {
+    "weight_uS": 0.03,
+    "tau1": 0.1,
+    "tau2": 0.17,
+    "e": 0,
+    "dt": 0.001,
+    "celsius": 37.0,
+    "v_init": -70.0,
+    "threshold_mV": -10.0
+  },
+  "hash": "2130810b9c8df3252da4d5c11650468d90dbee4116530d30df56d269919f23ea",
+  "generator": "models/mntb/build_mntb_axon.py"
+}

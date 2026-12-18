@@ -12,7 +12,11 @@ import time
 
 from recon_core.utils.mpi_utils import COMM, RANK, SIZE
 
-#: The metric set the performance chapter requires. Keep in step with the spec.
+
+# ---------------------------------------------------------------------------
+# Metrics file
+# ---------------------------------------------------------------------------
+#: Metrics every stage records.
 REQUIRED_METRICS = ('wall_s', 'rank_busy_s', 'rank_idle_s',
                     'n_cells_per_rank', 'gdf_bytes', 'gdf_io_s',
                     'collective_s', 'peak_rss_mb', 'n_ranks', 'nucleus',
@@ -38,6 +42,9 @@ def missing_metrics(data):
     return [k for k in REQUIRED_METRICS if k not in data]
 
 
+# ---------------------------------------------------------------------------
+# Stage timing
+# ---------------------------------------------------------------------------
 class _Phase:
     def __init__(self, timer, name):
         self.timer, self.name = timer, name

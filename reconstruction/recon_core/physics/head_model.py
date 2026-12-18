@@ -21,6 +21,9 @@ from recon_core.config import head_geometry as hg
 from recon_core.utils.signal_utils import bandpass
 
 
+# ---------------------------------------------------------------------------
+# Projection through the 4-sphere model
+# ---------------------------------------------------------------------------
 def volume_conductor(electrode_names):
     """FourSphereVolumeConductor for the given electrodes, plus their positions."""
     from lfpykit.eegmegcalc import FourSphereVolumeConductor
@@ -49,7 +52,7 @@ def project_sources(sources, electrode_names):
     return dict(V_mV)
 
 
-def superpose_sources(sources, electrode_names, srate, lo=150., hi=3000.):
+def superpose_sources(sources, electrode_names, srate, lo=100., hi=3000.):
     """Project, band-pass and superpose: the core of every ABR script.
 
     sources entries are (label, p_head, r_dipole). Returns
@@ -70,8 +73,32 @@ def superpose_sources(sources, electrode_names, srate, lo=150., hi=3000.):
     return out
 
 
+def bin_sources(label, p_head, r_dipole):
+    """One dipole as superpose_sources entries, (label, p_head[k], r_dipole[k])
+    per bin: an extended source (the ANF fibre, the MSO/LSO lemniscal axon,
+    (K, 3, T) with (K, 3)) is K dipoles, each at its own position, under one
+    label; (3, T) with (3,) is one bin."""
+    p = np.asarray(p_head, dtype=float)
+    r = np.asarray(r_dipole, dtype=float)
+    if p.ndim == 2:
+        p, r = p[None], r[None]
+    return [(label, p[k], r[k]) for k in range(p.shape[0])]
+
+
+def nucleus_scalp(nucleus, generators, electrode_names, srate, lo=100., hi=3000.):
+    """A whole nucleus at the scalp: every generator of every side, each bin
+    from its own position -- the sources main_abr_full assembles for it.
+
+    generators: iterable of (generator, p_head, r_dipole), any number per side.
+    Returns superpose_sources' dict: '<nucleus>:<generator>' (both sides summed)
+    and 'composite' (the nucleus).
+    """
+    sources = [s for g, p, r in generators for s in bin_sources(f'{nucleus}:{g}', p, r)]
+    return superpose_sources(sources, electrode_names, srate, lo=lo, hi=hi)
+
+
 def project_by_side(p_head_by_side, position_by_side, electrode_names, srate,
-                    lo=150., hi=3000.):
+                    lo=100., hi=3000.):
     """Wrapper for a single generator simulated on one or both sides.
 
     Each side's dipole is projected from its own position. The sides are
@@ -85,6 +112,9 @@ def project_by_side(p_head_by_side, position_by_side, electrode_names, srate,
     return superpose_sources(sources, electrode_names, srate, lo=lo, hi=hi)['composite'], srate
 
 
+# ---------------------------------------------------------------------------
+# Model -> head frame
+# ---------------------------------------------------------------------------
 def rotate_to_head(p_model, rotation):
     """Rotate a model-frame dipole (3, T) into the head frame."""
     return np.asarray(rotation) @ np.asarray(p_model, dtype=float)
