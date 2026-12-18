@@ -129,12 +129,13 @@ def probe_positions(half_span_um, axis='z'):
 # MSO, medial superior olive (binaural coincidence detector)
 # ===========================================================================
 N_MSO_TOTAL = BRAINSTEM.POP_NUM.n_MSOs
-# Rest and glycinergic reversal are the shared NEST values (sources there): rest
-# -60 mV (LIF E_L.MSO; Magnusson et al. 2005), held by Ih against KLT in the MSO
-# cell (models/mso/mso_model.hoc, KLT + Ih, no Na), whose conductances are fitted
-# to it; reversal -90 mV (shared INH_REV.MSO; gramicidin, Magnusson et al. 2005).
-# Before 2026-12-10 both were set here, because NEST then used -51 and -70 mV.
-MSO_V_INIT = BRAINSTEM.E_L.MSO
+# Starting voltage = the cell's own rest: soma V_m after 300 ms without input at 37 degC and the
+# network dt, measured by models/validate_cell_neuron.py (2026-12-10), rounded to 0.1 mV. It is
+# only the initial condition, but it no longer borrows the LIF E_L (a point-network parameter).
+# MSO -60.0: held by Ih against KLT (models/mso/mso_model.hoc, KLT + Ih, no Na), fitted to the
+# measured -60 mV (Magnusson et al. 2005; the LIF E_L.MSO has the same value).
+# Glycinergic reversal: the shared INH_REV.MSO, -90 mV (gramicidin, Magnusson et al. 2005).
+MSO_V_INIT = -60.0
 MSO_INH_REV = BRAINSTEM.INH_REV.MSO
 
 # Elliptic cylinder insertion volume.
@@ -212,7 +213,7 @@ MSO_J_YX, MSO_TAU_YX = _bookkeeping(
 # LSO, lateral superior olive (ILD coder)
 # ===========================================================================
 N_LSO_TOTAL = BRAINSTEM.POP_NUM.n_LSOs
-LSO_V_INIT = BRAINSTEM.E_L.LSO
+LSO_V_INIT = -64.3    # mV  own rest (see MSO_V_INIT); was the LIF E_L.LSO, -63
 
 # Human dimensions, reoriented: long axis rostrocaudal, tonotopy mediolateral
 # (lateral is low CF).
@@ -259,8 +260,8 @@ LSO_AXON_CONDUCTION_VELOCITY_M_S = 7.4
 # ===========================================================================
 # Both are driven by ANF endbulbs of Held and share one Population class. They
 # differ in morphology, channel densities and endbulb count.
-GBC_V_INIT = -65.0    # mV  leak reversal of the cnmodel XM13_nacncoop
-SBC_V_INIT = -65.0    #     decoration, not a NEST resting potential
+GBC_V_INIT = -65.9    # mV  own rest (see MSO_V_INIT); was -65, the leak reversal
+SBC_V_INIT = -62.0    # mV  own rest; was -65, the leak reversal
 
 N_GBC_TOTAL = BRAINSTEM.POP_NUM.n_GBCs
 N_SBC_TOTAL = BRAINSTEM.POP_NUM.n_SBCs
@@ -311,7 +312,7 @@ GBC_GROUPED_GROUPS = ('GBCsoma', 'GBCaxon')
 # MNTB, medial nucleus of the trapezoid body
 # ===========================================================================
 N_MNTB_TOTAL = BRAINSTEM.POP_NUM.n_MNTBCs
-MNTB_V_INIT = BRAINSTEM.E_L.MNTBC
+MNTB_V_INIT = -66.5   # mV  own rest (see MSO_V_INIT); was the LIF E_L.MNTBC, -70
 
 MNTB_RADIUS_X = 200.0     # µm  tonotopic half-axis
 MNTB_RADIUS_Y = 2000.0    # µm  rostrocaudal half-axis, ~4 mm as for the MSO

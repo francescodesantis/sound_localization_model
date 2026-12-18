@@ -63,9 +63,8 @@ K_YXL = P.SBC_CONVERGENCE
 
 
 def _decorate_sbc(cell):
-    """LFPy custom_fun: cnmodel Type II-I (SBC) channel densities."""
-    gbc_biophysics.decorate_gbc(cell, set_nseg=False,
-                                ref_ns=gbc_biophysics.REF_NS_II_I)
+    """LFPy custom_fun: Type II-I (SBC) channel densities, gbc_biophysics.SOMA_DENSITY_II_I."""
+    gbc_biophysics.decorate_gbc(cell, set_nseg=False, cell_type='II-I')
 
 
 # ---------------------------------------------------------------------------

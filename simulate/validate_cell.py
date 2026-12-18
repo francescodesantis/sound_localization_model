@@ -4,7 +4,8 @@ LIF (iaf_cond_beta) the network currently uses for that population. Step 1 of th
 each HH cell must match its source paper (and the physiology) before it goes into the network
 (models/hh_point/BrainstemModel.py, run through main_spike_cache.py with the *_hh protocols).
 
-Protocols (current is injected through I_e, so any NEST model works):
+Protocols (current is injected through I_e, so any NEST model works; defined in cell_protocols.py,
+shared with the reconstruction's NEURON cells, reconstruction/models/validate_cell_neuron.py):
   rest       resting potential after 300 ms without input
   passive    -20 pA step: input resistance (steady state) and membrane time constant (63 %)
   fI         100 ms steps from STEP_MIN to STEP_MAX pA: spike count -> f-I curve, rheobase,
@@ -37,9 +38,10 @@ from models.hh_point.build_module import load_module
 from models.hh_point.hh_populations import PRESETS, SYN_WEIGHTS as HH_SYN_WEIGHTS
 from models.hh_point.params import syn_params
 
+import cell_protocols
+from cell_protocols import FOLLOW_RATES
+
 DT = 0.01  # ms, as the network (CONFIG.NEST_KERNEL_PARAMS)
-STEP_MIN, STEP_MAX, STEP_D = -100, 800, 25  # pA
-FOLLOW_RATES = (100, 200, 300, 400, 600, 800)  # Hz
 
 # Main excitatory input per population: (weight path, convergence path)
 MAIN_INPUT = {
@@ -69,114 +71,46 @@ def lif_params(P, pop):
 hh_syn_params = syn_params  # models/hh_point/params.py, shared with the network
 
 
-def make_cell(nest, model, params):
-    nest.ResetKernel()
-    load_module(nest)
-    nest.SetKernelStatus({"resolution": DT, "local_num_threads": 1})
-    cell = nest.Create(model, params=params)
-    mm = nest.Create("multimeter", params={"record_from": ["V_m"], "interval": DT})
-    sr = nest.Create("spike_recorder")
-    nest.Connect(mm, cell)
-    nest.Connect(cell, sr)
-    return cell, mm, sr
+class NestSim:
+    """cell_protocols simulator for one NEST model with fixed parameters."""
+    dt = DT
 
+    def __init__(self, nest, model, params):
+        self.nest, self.model, self.params = nest, model, params
 
-def run_current(nest, model, params, schedule):
-    """schedule: list of (duration ms, I_e pA). Returns t, V, spike times."""
-    cell, mm, sr = make_cell(nest, model, params)
-    for dur, i in schedule:
-        cell.I_e = float(i)
-        nest.Simulate(dur)
-    ev = mm.get("events")
-    return np.asarray(ev["times"]), np.asarray(ev["V_m"]), np.asarray(sr.get("events")["times"])
+    def _make(self):
+        nest = self.nest
+        nest.ResetKernel()
+        load_module(nest)
+        nest.SetKernelStatus({"resolution": DT, "local_num_threads": 1})
+        cell = nest.Create(self.model, params=self.params)
+        mm = nest.Create("multimeter", params={"record_from": ["V_m"], "interval": DT})
+        sr = nest.Create("spike_recorder")
+        nest.Connect(mm, cell)
+        nest.Connect(cell, sr)
+        return cell, mm, sr
+
+    def _read(self, mm, sr):
+        ev = mm.get("events")
+        return np.asarray(ev["times"]), np.asarray(ev["V_m"]), np.asarray(sr.get("events")["times"])
+
+    def current(self, schedule):
+        cell, mm, sr = self._make()
+        for dur, i in schedule:
+            cell.I_e = float(i)
+            self.nest.Simulate(dur)
+        return self._read(mm, sr)
+
+    def volleys(self, times, weight, tstop):
+        cell, mm, sr = self._make()
+        sg = self.nest.Create("spike_generator", params={"spike_times": times})
+        self.nest.Connect(sg, cell, syn_spec={"weight": float(weight), "delay": DT})
+        self.nest.Simulate(tstop)
+        return self._read(mm, sr)
 
 
 def characterize(nest, model, params, w_main, conv, steps=None):
-    out, traces = {}, {}
-    pre = 300.0
-    # rest + passive
-    t, v, s = run_current(nest, model, params, [(pre, 0), (100, -20), (50, 0)])
-    rest = v[(t > pre - 50) & (t <= pre)].mean()
-    on = (t > pre) & (t <= pre + 100)
-    v_ss = v[on][-500:].mean()
-    dv = v_ss - rest
-    rin = dv / -20.0 * 1e3  # mV / pA -> MOhm
-    target = rest + 0.632 * dv
-    k = np.argmax(v[on] <= target) if dv < 0 else 0
-    out.update(rest_mV=rest, Rin_MOhm=rin, tau_m_ms=float(t[on][k] - pre) if dv < 0 else np.nan,
-               spont_spikes=int(np.sum(s <= pre)))
-    traces["passive"] = (t - pre, v)
-
-    # f-I
-    lo, hi, d = steps or (STEP_MIN, STEP_MAX, STEP_D)
-    steps = np.arange(lo, hi + 1, d)
-    counts, fi_traces = [], {}
-    for i in steps:
-        t, v, s = run_current(nest, model, params, [(pre, 0), (100, i), (50, 0)])
-        n = int(np.sum((s > pre) & (s <= pre + 100)))
-        counts.append(n)
-        if i in steps[[len(steps) // 4, len(steps) // 2, 3 * len(steps) // 4, -1]]:
-            fi_traces[int(i)] = (t - pre, v)
-    counts = np.array(counts)
-    sup = np.flatnonzero(counts > 0)
-    rheo = float(steps[sup[0]]) if len(sup) else np.nan
-    out.update(rheobase_pA=rheo, max_spikes_100ms=int(counts.max()),
-               pattern="silent" if not len(sup) else ("phasic" if np.median(counts[sup]) <= 2 else "tonic"))
-    traces["fI"] = (steps, counts * 10.0)  # spikes/s over 100 ms
-    traces["steps"] = fi_traces
-
-    # AP shape at 1.5 x rheobase
-    if np.isfinite(rheo) and rheo > 0:
-        t, v, s = run_current(nest, model, params, [(pre, 0), (100, 1.5 * rheo), (50, 0)])
-        s = s[s > pre]
-        if len(s):
-            w = (t > s[0] - 3) & (t < s[0] + 5)
-            tw, vw = t[w], v[w]
-            # first spike only (tonic cells fire again inside the window): its peak, the
-            # contiguous stretch above half amplitude around it, and the AHP before the next spike
-            near = np.flatnonzero(np.abs(tw - s[0]) <= 0.3)
-            ip = near[np.argmax(vw[near])]
-            peak = vw[ip]
-            base = v[(t > pre - 5) & (t <= pre)].mean()
-            half = base + 0.5 * (peak - base)
-            i0, i1 = ip, ip
-            while i0 > 0 and vw[i0 - 1] >= half:
-                i0 -= 1
-            while i1 < len(vw) - 1 and vw[i1 + 1] >= half:
-                i1 += 1
-            t_next = s[1] - 0.3 if len(s) > 1 else tw[-1] + 1
-            dvdt = np.diff(vw[:ip + 1]) / DT
-            out.update(AP_peak_mV=peak, AP_halfwidth_ms=float(tw[i1] - tw[i0]) if i1 > i0 else np.nan,
-                       AP_max_dVdt_V_s=float(dvdt.max()) if len(dvdt) else np.nan,
-                       AHP_min_mV=float(vw[(tw > tw[ip]) & (tw < t_next)].min()))
-            traces["AP"] = (tw - s[0], vw)
-
-    # rebound
-    t, v, s = run_current(nest, model, params, [(pre, 0), (50, -100), (50, 0)])
-    out["rebound_spikes"] = int(np.sum((s > pre + 50) & (s <= pre + 70)))
-    traces["rebound"] = (t - pre, v)
-
-    # synaptic following: synchronous volleys of `conv` inputs of weight w_main
-    follow = {}
-    for rate in FOLLOW_RATES:
-        cell, mm, sr = make_cell(nest, model, params)
-        times = np.round(np.arange(pre + 5, pre + 105, 1000.0 / rate), 2)
-        sg = nest.Create("spike_generator", params={"spike_times": times})
-        nest.Connect(sg, cell, syn_spec={"weight": float(w_main) * conv, "delay": DT})
-        nest.Simulate(pre + 150)
-        s = np.asarray(sr.get("events")["times"])
-        lat = []
-        for ti in times:
-            hit = s[(s > ti) & (s <= ti + 2.0)]
-            if len(hit):
-                lat.append(hit[0] - ti)
-        follow[rate] = dict(frac=len(lat) / len(times), latency_ms=float(np.mean(lat)) if lat else np.nan,
-                            jitter_ms=float(np.std(lat)) if len(lat) > 1 else np.nan)
-        if rate == 400:
-            ev = mm.get("events")
-            traces["follow400"] = (np.asarray(ev["times"]) - pre, np.asarray(ev["V_m"]))
-    out["following"] = follow
-    return out, traces
+    return cell_protocols.characterize(NestSim(nest, model, params), w_main * conv, steps)
 
 
 def plot(results, out_file, pop):
@@ -247,7 +181,9 @@ if __name__ == "__main__":
     steps = preset.get("steps")
     runs[a.model] = characterize(nest, a.model, hh, w_hh, conv, steps)
     if not a.no_lif:
-        runs[f"LIF (iaf_cond_beta, params.py)"] = characterize(nest, "iaf_cond_beta", lif_params(P, a.pop), w_main, conv, steps)
+        lif = characterize(nest, "iaf_cond_beta", lif_params(P, a.pop), w_main, conv, steps)
+        lif[0].update({k: "n/a" for k in cell_protocols.LIF_NA})  # no spike shape, no active currents
+        runs[f"LIF (iaf_cond_beta, params.py)"] = lif
 
     tag = "_".join(f"{k}={v:g}" for k, v in sorted(overrides.items()))
     name = f"preset_{a.preset}" if a.preset else a.model

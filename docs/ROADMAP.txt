@@ -109,6 +109,11 @@ W2  7-13 Dec       monaural sensitivity and fixes; compare LIF vs HH point on th
     | monaural sensitivity | Beiderbeck 2018; Ashida et al. 2024; Joris & Yin 1995;
       Tollin & Yin 2005
     | PHASE 0 DONE: point-neuron network chosen (Thu 10 Dec); FREEZE MONAURAL (Fri 11 Dec)
+    Status Fri 11 Dec: neither milestone met. Done instead: wiring, delays, synaptic
+    kinetics and reversals sourced and shared by all three networks (9-10 Dec); one cell
+    protocol for all three (cell_protocols.py). Monaural baselines (8-9 Dec) predate them
+    and must rerun; both fail rates (LIF: SBC, GBC, MNTB sustained rate low; HH: GBC
+    silent); weight sweeps defined, no results yet; LSO rate-ILD not started
 W3  14-20 Dec      LSO click rate-ITD with dt sweeps; MSO rate-ITD; LSO post-inhibitory
     facilitation check (LIF vs HH point cells)
     | ILD50/ITD sweeps | Grothe, Pecka & McAlpine 2010 (Physiol Rev); Brand 2002; Pecka 2008; Tollin & Yin 2002; Stange-Marten 2017

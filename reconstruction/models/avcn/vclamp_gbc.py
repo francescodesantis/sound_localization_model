@@ -17,7 +17,7 @@ reconstruction uses (VCN_c09 + gbc_biophysics.decorate_gbc), what such a clamp r
 It only measures: decorate_gbc and its densities are not changed.
 
     python reconstruction/models/avcn/vclamp_gbc.py [--celsius 33 37] [--target 80] [--rs 1.0]
-        [--morph dryad|extended]     (from the repository root)
+        [--morph dryad|extended|sbc]     (from the repository root; sbc: SBC_S113, Type II-I)
 """
 import argparse
 import os
@@ -42,7 +42,9 @@ import gbc_biophysics as gb  # noqa: E402
 MORPH = {
     "dryad": os.path.join(_HERE, "morphology", "dryad", "VCN_c09_Full_MeshInflate.hoc"),
     "extended": os.path.join(_HERE, "morphology", "extended", "VCN_c09_extended_axon.hoc"),
+    "sbc": os.path.join(_HERE, "morphology", "neuromorpho", "SBC_S113.hoc"),
 }
+CELL_TYPE = {"dryad": "II", "extended": "II", "sbc": "II-I"}
 OTHER = ("nacncoop", "khtbc", "ihvcn")
 V_HOLD = -80.0
 V_STEPS = np.arange(-80.0, 20.1, 10.0)
@@ -55,7 +57,7 @@ def build(morph):
     for s in list(h.allsec()):
         h.delete_section(sec=s)
     h.load_file(1, MORPH[morph])
-    gb.decorate_gbc(set_nseg=True)
+    gb.decorate_gbc(set_nseg=True, cell_type=CELL_TYPE[morph])
     soma = [s for s in h.allsec() if gb._classify_sections().get(s.name(), "soma") == "soma"][0]
     return soma
 

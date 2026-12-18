@@ -25,23 +25,12 @@ from neuron import h
 # with the MSO/LSO klt/kht that NEURON auto-loads from the repo-root x86_64.
 # leak/ihvcn/nacncoop names are already unique.
 #
-# Two model types, differing only in nacncoop and kltbc (ka_gbar = 0 in both,
-# so no extra mechanism):
-#   II    globular bushy cell (GBC), the phasic Type II profile.
-#   II-I  spherical bushy cell (SBC): less KLT and less Na, so higher input
-#         resistance, longer tau, shallower Ih sag and more spikes (Jing et al.
-#         2025, Atoh7+ vs Hhip+).
+# REF_NS_II: the cnmodel XM13nacncoop II totals, used only for the synthetic axon
+# (node/internode, below), which was built and checked with them.
 REF_NS_II = {
     'nacncoop': 3000.0,
     'khtbc':      58.0,
     'kltbc':      80.0,
-    'ihvcn':      30.0,
-    'leak':        2.0,
-}
-REF_NS_II_I = {
-    'nacncoop': 1000.0,   # II-I: 3000 -> 1000
-    'khtbc':      58.0,
-    'kltbc':      20.0,   # II-I: 80 -> 20  (less low-voltage K)
     'ihvcn':      30.0,
     'leak':        2.0,
 }
@@ -79,6 +68,19 @@ SOMA_DENSITY_II = {
     'ihvcn':     0.8733e-3,
     'leak':      0.1385e-3,
 }
+# --- SBC (Type II-I): Spirou's II conversion applied to the cnmodel II-I cell ----
+# No compartmental II-I densities are published: the vcnmodel table above rescaled only
+# column II; its II-I column is still the point-model totals, nS (34 degC, mouse; Xie & Manis
+# 2013): Na 1000, KHT 58, KLT 14, Ih 30, leak 2 (= cnmodel XM13_channels bushy-II-I). These
+# equal the II totals (Na 1000, KHT 58, KLT 80, Ih 30, leak 2) except KLT. Spirou converted the
+# II totals with one factor for Na, KHT, KLT and Ih (29.110 / 1000 = 2.3288 / 80 = 0.02911
+# mS/cm^2 per nS) and set leak separately; the same conversion gives the II-I set below: the GBC
+# densities with KLT x 14/80. Spread with SCALE_II, as the GBC.
+# Was REF_NS_II_I (Na 1000, KLT 20, the I-II value, not II-I) divided by the soma area and
+# spread with SCALE (AIS Na 5x): whole-cell totals at 34 degC read as 22 degC soma densities,
+# the error corrected for the GBC on 2026-12-10.
+SOMA_DENSITY_II_I = dict(SOMA_DENSITY_II, kltbc=SOMA_DENSITY_II['kltbc'] * 14.0 / 80.0)
+SOMA_DENSITY = {'II': SOMA_DENSITY_II, 'II-I': SOMA_DENSITY_II_I}
 # Relative densities of the same file (ChannelCompartments; unmyelinated axon and
 # AIS are the same compartment there). Node and internode are not in it: the
 # synthetic axon keeps its own SCALE (below) on the REF_NS_II soma density.
@@ -97,13 +99,13 @@ SCALE_II = {
 }
 
 # --- Per-compartment scale factors relative to soma density --------------------
-#     Used for the SBC (decorate_gbc with ref_ns) and, for every cell, for the
-#     node/internode classes. The GBC soma, dendrites and initial axon use SCALE_II.
+#     Used only for the node/internode classes of the synthetic axon. The soma,
+#     dendrites and initial axon of the GBC and SBC use SCALE_II.
 #     These soma-to-AIS values differ from the published vcnmodel table (AIS Na
 #     5x and unmyelinated axon 3x instead of 100x, hillock KHT 2x instead of 1x,
 #     secondary dendrites 0.25x instead of 0.5x); only the AIS change has a
 #     documented reason (comment below), found with the earlier, too large GBC
-#     somatic densities.
+#     somatic densities; they no longer decorate any of those compartments.
 #
 # 'node' and 'internode' are for the synthetic extended active axon (the GBC
 # travelling wave, models/avcn/axon_builder.py), not from the cnmodel table:
@@ -320,7 +322,7 @@ def lfpy_align_angles(v_native, v_target):
     return {'x': -ax, 'y': -ay, 'z': -az}
 
 
-def decorate_gbc(cell=None, set_nseg=True, verbose=False, ref_ns=None):
+def decorate_gbc(cell=None, set_nseg=True, verbose=False, cell_type='II'):
     """Insert cnmodel bushy-cell channels with XM13_nacncoop densities.
 
     Parameters
@@ -331,14 +333,12 @@ def decorate_gbc(cell=None, set_nseg=True, verbose=False, ref_ns=None):
         sections currently instantiated.
     set_nseg : bool
         If True, set an odd nseg per section via the d_lambda rule (100 Hz).
-    ref_ns : dict or None
-        None: GBC (Type II), the published densities of Spirou et al. 2023
-        (SOMA_DENSITY_II, SCALE_II) on the soma, dendrites and initial axon.
-        A dict of reference somatic conductances (nS), e.g. REF_NS_II_I for the
-        spherical bushy cell (Type II-I): divided by the soma area and spread with
-        SCALE (the previous decoration, still used for the SBC).
+    cell_type : 'II' or 'II-I'
+        'II': GBC, the published densities of Spirou et al. 2023 (SOMA_DENSITY_II).
+        'II-I': SBC, the same conversion applied to the cnmodel II-I cell
+        (SOMA_DENSITY_II_I). Both spread with SCALE_II on the soma, dendrites and
+        initial axon; the synthetic axon (node/internode) uses SCALE.
     """
-    spirou = ref_ns is None
     compartment_of = _classify_sections()
 
     # 1) somatic densities (S/cm^2)
@@ -350,11 +350,7 @@ def decorate_gbc(cell=None, set_nseg=True, verbose=False, ref_ns=None):
     # The synthetic axon (node/internode) keeps the REF_NS_II-based densities it
     # was built and checked with (30 m/s conduction).
     trunk_density = {mech: REF_NS_II[mech] * 0.1 / soma_area for mech in REF_NS_II}
-    if spirou:
-        ref_ns = SOMA_DENSITY_II
-        soma_density = dict(SOMA_DENSITY_II)
-    else:
-        soma_density = {mech: ref_ns[mech] * 0.1 / soma_area for mech in ref_ns}
+    soma_density = dict(SOMA_DENSITY[cell_type])
 
     # 2) decorate every section
     for sec in h.allsec():
@@ -368,10 +364,8 @@ def decorate_gbc(cell=None, set_nseg=True, verbose=False, ref_ns=None):
         for mech in ('leak', 'kltbc', 'khtbc', 'ihvcn', 'nacncoop'):
             if comp in GBC_TRUNK_CLASSES:
                 gbar = trunk_density[mech] * SCALE[mech][comp]
-            elif spirou:
-                gbar = soma_density[mech] * SCALE_II[mech][comp]
             else:
-                gbar = soma_density[mech] * SCALE[mech][comp]
+                gbar = soma_density[mech] * SCALE_II[mech][comp]
             if gbar <= 0.0:
                 continue
             sec.insert(mech)
@@ -395,7 +389,7 @@ def decorate_gbc(cell=None, set_nseg=True, verbose=False, ref_ns=None):
         print(f'[decorate_gbc] sections={n_sec}  soma_area={soma_area:.1f} um^2  '
               f'total_area={tot_area:.1f} um^2')
         print('[decorate_gbc] soma densities (S/cm^2): ' +
-              ', '.join(f'{m}={soma_density[m]:.3e}' for m in ref_ns))
+              ', '.join(f'{m}={soma_density[m]:.3e}' for m in soma_density))
     return soma_density
 
 
