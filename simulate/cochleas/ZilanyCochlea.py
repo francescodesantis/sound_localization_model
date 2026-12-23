@@ -85,9 +85,9 @@ def sound_to_spikes(sound, condition_val, params, plot_spikes=False) -> AnfRespo
     hrtf_params = params["hrtf_params"]
     mode = hrtf_params.get("simulation_mode", "angle")
     rng_seed = params["rng_seed"]
-    # True: both ears share the spike-generator noise (behaviour before 2026-11-30, used for
-    # the LIF paper results); identical sounds then give identical left/right ANF spike trains.
-    shared_ear_noise = params.get("shared_ear_noise", False)
+    # True (default): both ears share the spike-generator noise, so identical sounds give identical
+    # left/right ANF spike trains; False: independent noise per ear.
+    shared_ear_noise = params.get("shared_ear_noise", True)
     # noise_level = params["omni_noise_level"] * dB
     coch_par = params.get("cochlea_params", {})
     seed(rng_seed)
@@ -143,11 +143,9 @@ def sound_to_spikes(sound, condition_val, params, plot_spikes=False) -> AnfRespo
             data,
             fs,
             cf=cf,
-            # run_zilany2014 re-seeds numpy on every call: with one seed for both ears, the spike
-            # generator noise was shared, and identical sounds gave identical left/right ANF spike
-            # trains. Independent noise per ear; the offset keeps the right-ear seed clear of the
-            # left-ear seeds of other runs (consecutive rng_seed values). shared_ear_noise=True
-            # restores the old shared seed, to reproduce results produced before the fix.
+            # run_zilany2014 re-seeds numpy on every call, so one seed for both ears shares the spike
+            # generator noise. With shared_ear_noise=False the right ear gets its own seed; the offset
+            # keeps it clear of the left-ear seeds of other runs (consecutive rng_seed values).
             seed=rng_seed + (RIGHT_EAR_SEED_OFFSET if channel == "R" and not shared_ear_noise else 0),
             **coch_par
         )

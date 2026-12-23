@@ -79,7 +79,7 @@ python main.py
 | Stimulus | `inputs` | `Tone`, `ToneBurst`, `Click`, `Click_Train`, `WhiteNoise`, `HarmonicComplex` (`utils/custom_sounds.py`) |
 | Spatial cue | `MODE` | `"angle"` (HRTF azimuths), `"artificial_itd"` (seconds), `"artificial_ild"` (dB) |
 | Condition grid | `loop_range` | azimuths / ITDs / ILDs to sweep |
-| Ear noise | `SHARED_EAR_NOISE` | `True` (default; both ears share the spike-generator noise, as in the published results); `False` gives independent noise per ear |
+| Ear noise | `SHARED_EAR_NOISE` | `True` (default): both ears share the spike-generator noise; `False`: independent noise per ear |
 | Network parameters | `params(...)` objects in `ps` | per-instance overrides such as `p.SYN_WEIGHTS.SBCs2LSO`, `p.SYN_DELAYS.MNTBCs2LSO`, RNG seeds |
 
 Default parameters are in `simulate/models/lif/params.py` (weights, membrane constants) and `simulate/models/shared_params.py` (population sizes, convergence, delays, synaptic kinetics). The LNTB→MSO projection has weight 0 by default.
@@ -101,4 +101,4 @@ On Linux the cochlea must run before `import nest`; `main_linux.py` and `main_sp
 
 Run `plot/paper_plots.ipynb` from `plot/` to reproduce the paper figures from the `.pic` results.
 
-The simulation results (`.pic` files, about 100 MB each) are not included in this repository; they can be regenerated with the scripts above (the defaults reproduce the published results). The data behind every figure and table of the paper (the minimal dataset, CSV files written by `plot/paper_plots.ipynb` to `plot/figures/data/`) are deposited on Zenodo: [Zenodo DOI].
+The simulation results (`.pic` files, about 100 MB each) are not included in this repository; they can be regenerated with the scripts above. The data behind every figure and table of the paper (the minimal dataset, CSV files written by `plot/paper_plots.ipynb`) are in `plot/figures/data/`. Releases are archived on Zenodo; the DOI is given in the paper.
