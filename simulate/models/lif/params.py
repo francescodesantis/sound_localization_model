@@ -60,8 +60,9 @@ class Parameters:
                     },
                     "rng_seed": 42,
                     # True = both ears share the spike-generator noise (pre-2026-11-30 behaviour,
-                    # used for the LIF paper results); False = independent noise per ear
-                    "shared_ear_noise": False,
+                    # used for the LIF paper results, hence the default on this branch);
+                    # False = independent noise per ear
+                    "shared_ear_noise": True,
                     "omni_noise_level": 0,
                 },
                 "CI": {
@@ -96,7 +97,7 @@ class Parameters:
         # (LSO/MSO tuned on it); the SBC targets are a criterion for choosing LIF vs HH point (KLT) network.
         ANFs2GBCs: float = 5.0#3#7.0 #high
         #      
-        GBCs2LNTBCs: float = 80.0  # tuned: single GBC input must relay 1:1 (POP_CONV = 1), EPSP ~23 mV vs 19 mV threshold; 60-70 nS is the transmission edge. Roberts 2014 evoked EPSPs are only 6 mV (~20 nS here), i.e. 1 input is weaker in slice (was 5.0)
+        GBCs2LNTBCs: float = 5.0  # value of the paper results (Table S1); no effect on them, LNTBCs2MSO = 0
         GBCs2MNTBCs: float = 30.0 #high
         #
         SBCs2LSO: float = 5.0 #0.5 #tuned for a single spike   
