@@ -15,4 +15,6 @@ results
 simulate/jobs/*
 data/SOFA
 external/
-plot/figures/
+plot/figures/*
+!plot/figures/data/
+paper

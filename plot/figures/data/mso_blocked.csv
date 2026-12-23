@@ -1,0 +1,109 @@
+panel,title,xlabel,ylabel,series,kind,x,y,y_low,y_high
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.005,12.75,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.0045,19.15,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.004,19.1,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.0034999999999999996,18.1,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.003,11.15,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.0025,8.7,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.002,10.2,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.0015,10.3,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.001,13.95,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.0007999999999999999,33.8,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.0006,37.55,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.00039999999999999996,38.45,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,-0.00019999999999999998,39.2,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.0,38.6,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.00019999999999999998,39.2,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.00039999999999999996,38.45,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.0006,37.55,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.0007999999999999999,33.8,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.001,13.95,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.0015,10.3,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.002,10.2,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.0025,8.7,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.003,11.15,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.0034999999999999996,18.1,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.004,19.1,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.0045,19.15,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,line,0.005,12.75,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.005,3.75,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.0045,7.1,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.004,10.35,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.0034999999999999996,9.9,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.003,6.7,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.0025,4.6,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.002,3.25,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.0015,3.05,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.001,7.15,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.0007999999999999999,10.9,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.0006,13.0,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.00039999999999999996,15.1,nan,nan
+0,,ITD [µs],# of spikes,control,line,-0.00019999999999999998,18.75,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.0,18.65,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.00019999999999999998,20.5,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.00039999999999999996,19.15,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.0006,16.65,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.0007999999999999999,13.0,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.001,10.7,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.0015,9.75,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.002,8.5,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.0025,2.05,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.003,2.3,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.0034999999999999996,6.85,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.004,9.35,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.0045,9.1,nan,nan
+0,,ITD [µs],# of spikes,control,line,0.005,6.3,nan,nan
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.005,nan,11.864350520804082,13.635649479195918
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.0045,nan,18.21118425662966,20.088815743370336
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.004,nan,17.97106244636827,20.228937553631734
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.0034999999999999996,nan,17.10778026627163,19.092219733728374
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.003,nan,10.380990897323056,11.919009102676945
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.0025,nan,7.964812948971487,9.43518705102851
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.002,nan,9.433188419492767,10.966811580507231
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.0015,nan,9.528313535171183,11.071686464828819
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.001,nan,13.071151321330003,14.828848678669996
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.0007999999999999999,nan,32.38472617490466,35.21527382509534
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.0006,nan,36.26066877800931,38.83933122199068
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.00039999999999999996,nan,37.052725867984385,39.84727413201562
+0,,ITD [µs],# of spikes,blocked inhibition,band,-0.00019999999999999998,nan,37.91042642706979,40.48957357293022
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.0,nan,37.533697978994695,39.66630202100531
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.00019999999999999998,nan,37.91042642706979,40.48957357293022
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.00039999999999999996,nan,37.052725867984385,39.84727413201562
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.0006,nan,36.26066877800931,38.83933122199068
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.0007999999999999999,nan,32.38472617490466,35.21527382509534
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.001,nan,13.071151321330003,14.828848678669996
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.0015,nan,9.528313535171183,11.071686464828819
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.002,nan,9.433188419492767,10.966811580507231
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.0025,nan,7.964812948971487,9.43518705102851
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.003,nan,10.380990897323056,11.919009102676945
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.0034999999999999996,nan,17.10778026627163,19.092219733728374
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.004,nan,17.97106244636827,20.228937553631734
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.0045,nan,18.21118425662966,20.088815743370336
+0,,ITD [µs],# of spikes,blocked inhibition,band,0.005,nan,11.864350520804082,13.635649479195918
+0,,ITD [µs],# of spikes,control,band,-0.005,nan,3.350782014433217,4.149217985566783
+0,,ITD [µs],# of spikes,control,band,-0.0045,nan,6.600500250250312,7.599499749749687
+0,,ITD [µs],# of spikes,control,band,-0.004,nan,9.70861478033868,10.99138521966132
+0,,ITD [µs],# of spikes,control,band,-0.0034999999999999996,nan,9.203939657788206,10.596060342211794
+0,,ITD [µs],# of spikes,control,band,-0.003,nan,6.107969595375373,7.292030404624628
+0,,ITD [µs],# of spikes,control,band,-0.0025,nan,4.08814064431721,5.111859355682789
+0,,ITD [µs],# of spikes,control,band,-0.002,nan,2.876670386923298,3.623329613076702
+0,,ITD [µs],# of spikes,control,band,-0.0015,nan,2.532916834542063,3.5670831654579365
+0,,ITD [µs],# of spikes,control,band,-0.001,nan,6.485639405142058,7.814360594857943
+0,,ITD [µs],# of spikes,control,band,-0.0007999999999999999,nan,10.15200267380157,11.64799732619843
+0,,ITD [µs],# of spikes,control,band,-0.0006,nan,12.145599625468247,13.854400374531753
+0,,ITD [µs],# of spikes,control,band,-0.00039999999999999996,nan,14.254718981639833,15.945281018360166
+0,,ITD [µs],# of spikes,control,band,-0.00019999999999999998,nan,17.995430586360673,19.504569413639327
+0,,ITD [µs],# of spikes,control,band,0.0,nan,17.956188065827632,19.343811934172365
+0,,ITD [µs],# of spikes,control,band,0.00019999999999999998,nan,19.733514514162206,21.266485485837794
+0,,ITD [µs],# of spikes,control,band,0.00039999999999999996,nan,18.407453705146942,19.892546294853055
+0,,ITD [µs],# of spikes,control,band,0.0006,nan,15.914218102968004,17.385781897031993
+0,,ITD [µs],# of spikes,control,band,0.0007999999999999999,nan,12.142678590025888,13.857321409974112
+0,,ITD [µs],# of spikes,control,band,0.001,nan,9.931560021862474,11.468439978137525
+0,,ITD [µs],# of spikes,control,band,0.0015,nan,8.985555757428967,10.514444242571033
+0,,ITD [µs],# of spikes,control,band,0.002,nan,7.714188317724915,9.285811682275085
+0,,ITD [µs],# of spikes,control,band,0.0025,nan,1.7544073749228508,2.345592625077149
+0,,ITD [µs],# of spikes,control,band,0.003,nan,1.938752162636231,2.661247837363769
+0,,ITD [µs],# of spikes,control,band,0.0034999999999999996,nan,6.216458367587417,7.4835416324125825
+0,,ITD [µs],# of spikes,control,band,0.004,nan,8.571299158854956,10.128700841145044
+0,,ITD [µs],# of spikes,control,band,0.0045,nan,8.4799193600829,9.7200806399171
+0,,ITD [µs],# of spikes,control,band,0.005,nan,5.8045204343265,6.795479565673499

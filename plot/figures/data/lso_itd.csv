@@ -1,0 +1,11 @@
+panel,title,xlabel,ylabel,series,kind,x,y,y_low,y_high
+0,,ITD [µs],Spikes / Rep,L,line,-0.00039999999999999996,2.55,nan,nan
+0,,ITD [µs],Spikes / Rep,L,line,-0.00019999999999999998,2.9,nan,nan
+0,,ITD [µs],Spikes / Rep,L,line,0.0,3.3,nan,nan
+0,,ITD [µs],Spikes / Rep,L,line,0.00019999999999999998,4.45,nan,nan
+0,,ITD [µs],Spikes / Rep,L,line,0.00039999999999999996,6.65,nan,nan
+0,,ITD [µs],Spikes / Rep,L,band,-0.00039999999999999996,nan,2.166105483237908,2.933894516762092
+0,,ITD [µs],Spikes / Rep,L,band,-0.00019999999999999998,nan,2.431491728995101,3.368508271004899
+0,,ITD [µs],Spikes / Rep,L,band,0.0,nan,2.7610194808715254,3.8389805191284743
+0,,ITD [µs],Spikes / Rep,L,band,0.00019999999999999998,nan,4.137950324467401,4.762049675532599
+0,,ITD [µs],Spikes / Rep,L,band,0.00039999999999999996,nan,6.43465144532642,6.865348554673581

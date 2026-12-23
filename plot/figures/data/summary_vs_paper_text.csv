@@ -1,0 +1,14 @@
+quantity,notebook,paper
+"Fig 3b ILD50, 17 kHz [dB]",16.33 (old 10 seeds 17.03),-
+Table 2 ILD50 (dB),17.9 [16.2–18.1] (old 10 seeds 17.1 [15.9–18.4]),17.1 [15.9–18.4]
+Table 2 Max. rate (Hz),191.7 [178.9–199.8] (old 10 seeds 195.0 [175.8–203.3]),195.0 [175.8–203.3]
+Table 2 FSL (ms),5.5 [5.5–5.6] (old 10 seeds 5.5 [5.5–5.6]),4.5 [4.4–4.5]
+ILD50 vs CF R² (commented-out fig.),0.921 (old 10 seeds 0.469),0.469
+Fig 6 best ITD at 250 Hz [µs],215.62499999999991,+216.9
+Fig 6 CP [cycles],0.07752776036316385,0.079
+Fig 6 CD [µs],-210.21028460934147,unreliable
+Fig 6 CP-CD fit R²,0.16083290343956214,0.17
+"Fig 7 best ITD, blocked inhibition [µs]",-188.88888888888738,-
+"Fig 7 best ITD, control [µs]",215.62499999999991,-
+Fig 8 mean best ITD [µs],77.16 (old 10 seeds 82.94),82.93
+Fig 8 best ITD at 250 Hz [µs],215.6 (old 10 seeds 243.5),~243 in figure; Fig 6 text +216.9

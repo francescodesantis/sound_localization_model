@@ -1,0 +1,13 @@
+panel,title,xlabel,ylabel,series,kind,x,y,y_low,y_high
+0,,Tone frequency [kHz],Vector strength,ANF,line,250.0,0.8123604847334043,nan,nan
+0,,Tone frequency [kHz],Vector strength,ANF,line,500.0,0.8143616271895848,nan,nan
+0,,Tone frequency [kHz],Vector strength,ANF,line,1200.0,0.7318731214601294,nan,nan
+0,,Tone frequency [kHz],Vector strength,SBC,line,250.0,0.914054391516649,nan,nan
+0,,Tone frequency [kHz],Vector strength,SBC,line,500.0,0.8770585290819926,nan,nan
+0,,Tone frequency [kHz],Vector strength,SBC,line,1200.0,0.6434417695678445,nan,nan
+0,,Tone frequency [kHz],Vector strength,GBC,line,250.0,0.8565427348460637,nan,nan
+0,,Tone frequency [kHz],Vector strength,GBC,line,500.0,0.9285041207474414,nan,nan
+0,,Tone frequency [kHz],Vector strength,GBC,line,1200.0,0.8206932903723416,nan,nan
+0,,Tone frequency [kHz],Vector strength,MNTB,line,250.0,0.9210114406440175,nan,nan
+0,,Tone frequency [kHz],Vector strength,MNTB,line,500.0,0.8839315615886787,nan,nan
+0,,Tone frequency [kHz],Vector strength,MNTB,line,1200.0,0.4834058325285455,nan,nan
