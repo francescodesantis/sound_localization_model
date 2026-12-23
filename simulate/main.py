@@ -80,7 +80,7 @@ if __name__ == "__main__":
 
     # CONFIGURATION
     MODE = "artificial_itd"  # options: "angle", "artificial_itd", "artificial_ild"
-    SHARED_EAR_NOISE = False  # True reproduces the LIF paper results (ears shared the ANF noise)
+    SHARED_EAR_NOISE = True  # True reproduces the LIF paper results (ears shared the ANF noise); False = independent noise per ear
     we = 5
     wi = 0
     d = 0.78
